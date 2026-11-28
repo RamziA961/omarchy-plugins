@@ -45,6 +45,11 @@ impl FanChip {
         FanChip { dir }
     }
 
+    /// The chip's folder, such as `/sys/class/hwmon/hwmon10`.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     /// Finds each fan named in `wanted` by its label on the chip, as the
     /// driver gives it or as airflow shows it. With `writing`, also checks
     /// airflow may write to it; a dry run only needs to find it. Nothing
@@ -153,7 +158,7 @@ fn write(path: &Path, value: &str) -> io::Result<()> {
 /// Opening for writing, without writing, tells whether a write would be
 /// allowed. The usual reason it isn't: the udev rule hasn't run, or this
 /// login doesn't have the airflow group yet.
-fn writable(path: &Path) -> Result<(), String> {
+pub fn writable(path: &Path) -> Result<(), String> {
     std::fs::OpenOptions::new()
         .write(true)
         .open(path)

@@ -114,6 +114,17 @@ red, **Warm** in the 10°C just below yellow, **Chilly** under 40°C, and
 - **A config change does nothing.** Look for a warning in
   `journalctl --user -u airflow`: a typo makes airflow fall back to the
   defaults.
+- **To see everything airflow can see**, run `cargo run --example probe`
+  from this folder. It changes nothing. It lists every sensor chip with its
+  raw labels and which ones airflow reads, and for the motherboard's fan
+  chip each header's mode and speed, the safety timer, the driver's fan
+  layout, airflow's system files, and whether this login may set fan
+  speeds.
+- **To check a fan can be driven at all** before turning fan control on,
+  run `cargo run --example fantest -- "System fan 2"`. In about 40 seconds
+  it speeds that one fan up, hands it back, then lets the driver's safety
+  timer hand it back by itself, and says whether each worked. It only
+  ever speeds the fan up, and hands it back however it ends.
 
 ## How it works
 
