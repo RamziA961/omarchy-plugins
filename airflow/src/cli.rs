@@ -2,15 +2,13 @@
 //! `main.rs` only hands over to `run`.
 
 use crate::config;
-use crate::daemon;
+use crate::daemon::{self, Sources};
 use crate::groups::Group;
 use crate::hwmon;
 use crate::protocol::{self, Message, State};
-use crate::theme;
 use clap::{Parser, Subcommand};
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -80,11 +78,8 @@ pub fn run() -> ExitCode {
 /// `airflow status` always works.
 fn current_state() -> State {
     from_daemon().unwrap_or_else(|| {
-        State::new(
-            &hwmon::read_all(Path::new(hwmon::ROOT)),
-            &config::load(&config::path()),
-            theme::load(&theme::path()),
-        )
+        let sources = Sources::system();
+        sources.read_state(&config::load(&sources.config))
     })
 }
 
@@ -184,7 +179,6 @@ mod tests {
                 .map(|(i, rpm)| Fan {
                     label: format!("Fan {i}"),
                     rpm: *rpm,
-                    channel: i as u32 + 1,
                 })
                 .collect(),
         }

@@ -1,7 +1,7 @@
 # airflow config. Edit freely; airflow picks up changes within a second.
 # A setting left out takes its default, shown here.
 
-# The CPU temperature (°C) where the bar icon turns the theme's yellow,
-# then red. Yellow has to be below red.
+# The CPU temperature (°C) where the number in the bar turns the theme's
+# yellow, then red. Yellow has to be below red.
 warm = 65
 hot = 85

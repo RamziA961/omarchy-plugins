@@ -28,7 +28,7 @@ Panel {
     return strings.t("value.celsius").arg(Commons.I18n.formatNumber(Math.round(t)))
   }
 
-  // Below `warm` the icon keeps `normal`, the color of the bar around it.
+  // Below `warm` the number keeps `normal`, the color of the bar around it.
   function heat(t, normal) {
     if (isNaN(t)) return normal
     if (t >= flow.hot) return flow.red

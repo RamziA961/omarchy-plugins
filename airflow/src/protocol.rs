@@ -7,8 +7,8 @@
 //!   to each client as soon as it connects, and to everyone after every
 //!   reading, changed or not. A client that hears nothing for a few seconds
 //!   knows the daemon is stuck, and `read_at` says how old a state is.
-//!   Hardware labels are passed on as they are, so the panel shows them as
-//!   plain text.
+//!   Labels are the names from `groups`, but still come from hardware, so
+//!   the panel shows them as plain text.
 //!
 //! airflow only reports for now, so nothing goes the other way.
 
@@ -29,7 +29,7 @@ pub struct State {
     pub feel: Option<Feel>,
     /// Every reading, by the part it measures.
     pub groups: Vec<Group>,
-    /// Where the bar icon turns yellow, then red, by the CPU in °C.
+    /// Where the bar's temperature turns yellow, then red, by the CPU in °C.
     pub warm: f64,
     pub hot: f64,
     /// The theme's yellow and red, which the shell doesn't offer itself.
@@ -108,7 +108,6 @@ mod tests {
                 fans: vec![Fan {
                     label: "CPU Fan".into(),
                     rpm: 650,
-                    channel: 1,
                 }],
             }],
             &Config::default(),

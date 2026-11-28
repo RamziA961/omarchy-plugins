@@ -6,14 +6,16 @@
 //! Only chips worth showing are read: the CPU, GPUs, the motherboard's fan
 //! chip, RAM and drives. Network cards, Wi-Fi and USB controllers report
 //! temperatures too, but nobody cools a machine by them.
+//!
+//! Labels are kept as the kernel gives them; `groups` turns them into the
+//! names people see.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const ROOT: &str = "/sys/class/hwmon";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Cpu,
     Gpu,
@@ -48,11 +50,9 @@ pub struct Temp {
 pub struct Fan {
     pub label: String,
     pub rpm: u32,
-    /// The number in `fanN_input`, which later picks the `pwmN` that drives it.
-    pub channel: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Chip {
     pub kind: Kind,
     /// The driver's name, such as `k10temp` or `nct6687`.
@@ -65,7 +65,7 @@ impl Chip {
     /// The temperature that stands for the whole chip: the CPU's control
     /// temperature, a GPU's edge, or else the first one.
     pub fn main_temp(&self) -> Option<f64> {
-        let preferred = ["Tctl", "Package id 0", "Edge", "Composite"];
+        let preferred = ["Tctl", "Package id 0", "edge", "Composite"];
         preferred
             .iter()
             .find_map(|want| self.temps.iter().find(|t| t.label == *want))
@@ -106,34 +106,8 @@ pub fn read_all(root: &Path) -> Vec<Chip> {
     if gpu_with_fan {
         chips.retain(|c| c.kind != Kind::Gpu || !c.fans.is_empty());
     }
-    merge_memory(&mut chips);
     chips.sort_by_key(|c| c.kind);
     chips
-}
-
-/// Each RAM stick is its own chip with one sensor; shown together, as
-/// one group with a line per stick, they read as what they are.
-fn merge_memory(chips: &mut Vec<Chip>) {
-    let (sticks, rest): (Vec<Chip>, Vec<Chip>) =
-        chips.drain(..).partition(|c| c.kind == Kind::Memory);
-    *chips = rest;
-    let Some(first) = sticks.first() else {
-        return;
-    };
-    let mut merged = Chip {
-        temps: Vec::new(),
-        fans: Vec::new(),
-        ..first.clone()
-    };
-    for (i, stick) in sticks.iter().enumerate() {
-        if let Some(c) = stick.main_temp() {
-            merged.temps.push(Temp {
-                label: format!("Stick {}", i + 1),
-                celsius: c,
-            });
-        }
-    }
-    chips.push(merged);
 }
 
 /// Reads one `hwmonN` folder. Temperatures reading exactly zero are left
@@ -167,7 +141,6 @@ pub fn read_chip(dir: &Path) -> Option<Chip> {
         fans.push(Fan {
             label: label(dir, "fan", n),
             rpm: rpm as u32,
-            channel: n,
         });
     }
     if temps.is_empty() && fans.is_empty() {
@@ -201,16 +174,8 @@ fn channels(dir: &Path, prefix: &str) -> Vec<u32> {
 }
 
 fn label(dir: &Path, prefix: &str, n: u32) -> String {
-    let Some(raw) = read_text(&dir.join(format!("{prefix}{n}_label"))) else {
-        return format!("{}{n}", if prefix == "temp" { "Sensor " } else { "Fan " });
-    };
-    // amdgpu's names are terse; these are what AMD's own tools call them.
-    match raw.as_str() {
-        "edge" => "Edge".into(),
-        "junction" => "Hotspot".into(),
-        "mem" => "Memory".into(),
-        _ => raw,
-    }
+    read_text(&dir.join(format!("{prefix}{n}_label")))
+        .unwrap_or_else(|| format!("{}{n}", if prefix == "temp" { "Sensor " } else { "Fan " }))
 }
 
 fn read_text(path: &Path) -> Option<String> {
@@ -360,12 +325,12 @@ mod tests {
             .into_iter()
             .find(|c| c.kind == Kind::Board)
             .unwrap();
-        let fans: Vec<(&str, u32, u32)> = board
+        let fans: Vec<(&str, u32)> = board
             .fans
             .iter()
-            .map(|f| (f.label.as_str(), f.rpm, f.channel))
+            .map(|f| (f.label.as_str(), f.rpm))
             .collect();
-        assert_eq!(fans, [("CPU Fan", 617, 1), ("System Fan #2", 585, 4)]);
+        assert_eq!(fans, [("CPU Fan", 617), ("System Fan #2", 585)]);
         assert_eq!(
             board.temps.len(),
             1,
@@ -439,26 +404,15 @@ mod tests {
     }
 
     #[test]
-    fn ram_sticks_become_one_group() {
-        let sys = FakeSys::new();
-        sys.chip("hwmon6", &[("name", "spd5118"), ("temp1_input", "24250")]);
-        sys.chip("hwmon7", &[("name", "spd5118"), ("temp1_input", "23000")]);
-        let chips = read_all(&sys.0);
-        assert_eq!(chips.len(), 1);
-        let labels: Vec<&str> = chips[0].temps.iter().map(|t| t.label.as_str()).collect();
-        assert_eq!(labels, ["Stick 1", "Stick 2"]);
-    }
-
-    #[test]
-    fn gpu_sensors_get_readable_names() {
+    fn labels_stay_as_the_kernel_gives_them() {
         let sys = desktop();
         let gpu = read_all(&sys.0)
             .into_iter()
             .find(|c| c.kind == Kind::Gpu)
             .unwrap();
         let labels: Vec<&str> = gpu.temps.iter().map(|t| t.label.as_str()).collect();
-        assert_eq!(labels, ["Edge", "Hotspot"]);
-        assert_eq!(gpu.main_temp(), Some(41.0));
+        assert_eq!(labels, ["edge", "junction"]);
+        assert_eq!(gpu.main_temp(), Some(41.0), "edge stands for the GPU");
     }
 
     #[test]

@@ -84,6 +84,16 @@ impl Sources {
             theme: theme::path(),
         }
     }
+
+    /// Reads the sensors and the theme now. The config is passed in, since
+    /// the daemon keeps one and parses it only when the file changes.
+    pub fn read_state(&self, config: &Config) -> State {
+        State::new(
+            &hwmon::read_all(&self.hwmon),
+            config,
+            theme::load(&self.theme),
+        )
+    }
 }
 
 /// Reads the sources every `tick` and serves what it finds on `listener`.
@@ -119,12 +129,7 @@ pub fn serve(listener: UnixListener, sources: &Sources, tick: Duration) -> io::R
 }
 
 fn state_line(sources: &Sources, config: &Config) -> String {
-    let state = State::new(
-        &hwmon::read_all(&sources.hwmon),
-        config,
-        theme::load(&sources.theme),
-    );
-    Message::State(state).line()
+    Message::State(sources.read_state(config)).line()
 }
 
 fn accept_loop(listener: UnixListener, hub: Arc<Mutex<Hub>>) {

@@ -1,5 +1,5 @@
-//! The two theme colors the bar icon warms through: the current Omarchy
-//! theme's yellow and red, from its `colors.toml`.
+//! The two theme colors the bar's number warms through: the current
+//! Omarchy theme's yellow and red, from its `colors.toml`.
 //!
 //! The shell's own color object only offers foreground, accent, urgent and
 //! a few more, so the daemon reads them and sends them with the readings.

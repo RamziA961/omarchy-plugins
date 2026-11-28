@@ -5,6 +5,8 @@
 //! belongs with the CPU, not under Motherboard where it looks like a second
 //! CPU. Fans are what someone compares at a glance, so every fan, the
 //! graphics card's included, goes in one group of its own.
+//!
+//! Every name a person sees comes from here; `hwmon` keeps the kernel's.
 
 use crate::hwmon::{Chip, Fan, Kind, Temp};
 use serde::{Deserialize, Serialize};
@@ -66,7 +68,7 @@ pub fn arrange(chips: &[Chip]) -> Vec<Group> {
         .filter(|c| c.kind == Kind::Gpu && !c.fans.is_empty())
         .count();
     let drives = chips.iter().filter(|c| c.kind == Kind::Drive).count();
-    let (mut gpu_n, mut drive_n) = (0, 0);
+    let (mut gpu_n, mut drive_n, mut stick_n) = (0, 0, 0);
     // The board's fans first, in header order, then the graphics cards'.
     let mut gpu_fans = Vec::new();
 
@@ -80,9 +82,11 @@ pub fn arrange(chips: &[Chip]) -> Vec<Group> {
                 }
             }
             Kind::Gpu => {
-                groups[at(Part::Gpu)]
-                    .temps
-                    .extend(chip.temps.iter().cloned());
+                for t in &chip.temps {
+                    groups[at(Part::Gpu)]
+                        .temps
+                        .push(renamed(t, gpu_name(&t.label)));
+                }
                 if !chip.fans.is_empty() {
                     gpu_n += 1;
                 }
@@ -120,9 +124,16 @@ pub fn arrange(chips: &[Chip]) -> Vec<Group> {
                     });
                 }
             }
-            Kind::Memory => groups[at(Part::Memory)]
-                .temps
-                .extend(chip.temps.iter().cloned()),
+            // Each RAM stick is a chip of its own with one sensor.
+            Kind::Memory => {
+                stick_n += 1;
+                if let Some(c) = chip.main_temp() {
+                    groups[at(Part::Memory)].temps.push(Temp {
+                        label: format!("Stick {stick_n}"),
+                        celsius: c,
+                    });
+                }
+            }
             // A drive's main temperature says it all; NVMe drives report a
             // second sensor that only repeats it.
             Kind::Drive => {
@@ -168,6 +179,16 @@ fn cpu_name(raw: &str) -> String {
     }
 }
 
+/// amdgpu's names are terse; these are what AMD's own tools call them.
+fn gpu_name(raw: &str) -> String {
+    match raw {
+        "edge" => "Edge".into(),
+        "junction" => "Hotspot".into(),
+        "mem" => "Memory".into(),
+        _ => raw.into(),
+    }
+}
+
 /// MSI's names for the board's own sensors, as most people know them.
 fn board_name(raw: &str) -> String {
     match raw {
@@ -205,11 +226,9 @@ mod tests {
 
     fn fans(list: &[(&str, u32)]) -> Vec<Fan> {
         list.iter()
-            .enumerate()
-            .map(|(i, (l, rpm))| Fan {
+            .map(|(l, rpm)| Fan {
                 label: (*l).into(),
                 rpm: *rpm,
-                channel: i as u32 + 1,
             })
             .collect()
     }
@@ -235,7 +254,7 @@ mod tests {
             chip(
                 Kind::Gpu,
                 "amdgpu",
-                &[("Edge", 26.0), ("Hotspot", 28.0), ("Memory", 50.0)],
+                &[("edge", 26.0), ("junction", 28.0), ("mem", 50.0)],
                 &[("Fan 1", 0)],
             ),
             chip(
@@ -253,12 +272,8 @@ mod tests {
                     ("System Fan #3", 854),
                 ],
             ),
-            chip(
-                Kind::Memory,
-                "spd5118",
-                &[("Stick 1", 24.0), ("Stick 2", 23.0)],
-                &[],
-            ),
+            chip(Kind::Memory, "spd5118", &[("Sensor 1", 24.0)], &[]),
+            chip(Kind::Memory, "spd5118", &[("Sensor 1", 23.0)], &[]),
             chip(
                 Kind::Drive,
                 "nvme",
@@ -295,7 +310,9 @@ mod tests {
             labels(&groups[0]),
             ["Package", "Core die 1", "Board reading"]
         );
+        assert_eq!(labels(&groups[1]), ["Edge", "Hotspot", "Memory"]);
         assert_eq!(labels(&groups[2]), ["System", "Power (VRM)", "Chipset"]);
+        assert_eq!(labels(&groups[3]), ["Stick 1", "Stick 2"]);
         assert_eq!(labels(&groups[4]), ["NVMe"]);
         assert_eq!(
             labels(&groups[5]),

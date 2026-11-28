@@ -5,8 +5,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Where the bar icon turns the theme's yellow, then red, by the CPU's
-/// temperature in °C.
+/// The CPU temperature in °C where the bar's number turns the theme's
+/// yellow, then red.
 pub const DEFAULT_WARM: f64 = 65.0;
 pub const DEFAULT_HOT: f64 = 85.0;
 /// No CPU runs cooler than this at rest or survives hotter than that.
