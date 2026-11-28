@@ -25,6 +25,46 @@ pub const TICK: Duration = Duration::from_secs(1);
 const WRITE_TIMEOUT: Duration = Duration::from_millis(200);
 /// Longer than any command.
 const MAX_LINE: u64 = 256;
+/// Time lost to the monotonic clock beyond this means the machine slept.
+/// Well above a reading's longest stall, well below any real sleep.
+const SLEPT: f64 = 5.0;
+
+/// Notices sleep by comparing two clocks: `/proc/uptime` keeps counting
+/// while the machine sleeps, the monotonic clock behind `Instant` doesn't.
+struct SleepWatch {
+    uptime: Option<f64>,
+    at: Instant,
+}
+
+impl SleepWatch {
+    fn new() -> Self {
+        SleepWatch {
+            uptime: uptime(),
+            at: Instant::now(),
+        }
+    }
+
+    /// Whether the machine slept since the last check.
+    fn check(&mut self) -> bool {
+        let (before, at) = (self.uptime, self.at);
+        self.uptime = uptime();
+        self.at = Instant::now();
+        match (before, self.uptime) {
+            (Some(a), Some(b)) => slept(b - a, self.at.duration_since(at).as_secs_f64()),
+            _ => false,
+        }
+    }
+}
+
+fn uptime() -> Option<f64> {
+    let text = std::fs::read_to_string("/proc/uptime").ok()?;
+    text.split_whitespace().next()?.parse().ok()
+}
+
+/// Whether the clock that counts sleep ran ahead of the one that doesn't.
+fn slept(with_sleep: f64, awake: f64) -> bool {
+    with_sleep - awake > SLEPT
+}
 
 pub fn socket_path() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
@@ -128,6 +168,7 @@ pub fn serve(listener: UnixListener, sources: &Sources, tick: Duration) -> io::R
         std::thread::spawn(move || accept_loop(listener, hub, commands_tx));
     }
     let mut next_reading = Instant::now() + tick;
+    let mut sleep = SleepWatch::new();
     loop {
         let wait = next_reading.saturating_duration_since(Instant::now());
         match commands.recv_timeout(wait) {
@@ -147,6 +188,9 @@ pub fn serve(listener: UnixListener, sources: &Sources, tick: Duration) -> io::R
             }
         }
         next_reading = Instant::now() + tick;
+        if sleep.check() {
+            controller.woke();
+        }
         // Parsed again only when it changes, so a broken config warns once
         // rather than every second.
         let text = std::fs::read_to_string(&sources.config).ok();
@@ -258,6 +302,14 @@ fn send_line(stream: &mut UnixStream, text: &str) -> bool {
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
+
+    #[test]
+    fn a_gap_between_the_clocks_means_the_machine_slept() {
+        assert!(!slept(0.5, 0.5), "an ordinary reading");
+        assert!(!slept(3.0, 0.5), "a short stall isn't sleep");
+        assert!(slept(3600.0, 0.5), "an hour asleep");
+        assert!(uptime().is_some_and(|u| u > 0.0), "/proc/uptime reads");
+    }
 
     #[test]
     fn sends_the_state_on_connect_then_after_every_reading() {

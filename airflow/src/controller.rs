@@ -9,6 +9,11 @@
 //! again. Switching to `off` or `dry-run`, picking BIOS, or taking a fan
 //! off the list hands those fans back at once.
 //!
+//! Each fan's speed is also written again every `REWRITE`, and at the
+//! first reading after the machine wakes from sleep, changed or not. The
+//! chip's `pwmN` reads back its ramping output rather than the target, so
+//! airflow can't see a target the chip lost; writing it again puts it back.
+//!
 //! A dry run follows the same rules, so what it logs is what `on` would
 //! write. The log gets a line when a fan's reason changes or its speed has
 //! moved `LOG_STEP` since the last line, rather than one per write.
@@ -27,6 +32,8 @@ use std::time::{Duration, Instant};
 pub const WATCHDOG_SECS: u32 = 10;
 /// How long to wait after a failure before taking the fans again.
 pub const RETRY: Duration = Duration::from_secs(30);
+/// How often every fan's speed is written again, changed or not.
+pub const REWRITE: Duration = Duration::from_secs(30);
 /// The smallest change of speed worth writing, in percentage points.
 pub const WRITE_STEP: f64 = 2.0;
 /// How far a speed moves before the log says so again.
@@ -87,6 +94,9 @@ pub struct Controller {
     last: HashMap<String, f64>,
     /// The mode at the previous reading; a new one starts the log afresh.
     mode: Option<Mode>,
+    /// When every fan's speed is next written again, changed or not. None
+    /// writes them all at the next reading.
+    rewrite_at: Option<Instant>,
     problem: String,
     retry_at: Option<Instant>,
 }
@@ -100,6 +110,7 @@ impl Controller {
             logged: HashMap::new(),
             last: HashMap::new(),
             mode: None,
+            rewrite_at: None,
             problem: String::new(),
             retry_at: None,
         }
@@ -236,11 +247,12 @@ impl Controller {
             let _ = chip.release(n);
             self.held.remove(&n);
         }
+        let rewrite = self.rewrite_at.is_none_or(|t| Instant::now() >= t);
         for (ch, d) in decisions {
             let written = self.held.get(&ch.n).map(|(_, w)| *w);
             let worth = worth_writing(written.as_ref(), d);
             let manual = chip.is_manual(ch.n);
-            if !worth && manual {
+            if !worth && manual && !rewrite {
                 continue;
             }
             if written.is_some() && !manual {
@@ -249,14 +261,27 @@ impl Controller {
                     ch.label
                 );
             }
-            // Taken back without a worthwhile change: write what it had.
+            // Written again, or taken back, without a worthwhile change:
+            // write what it had.
             let d = if worth { *d } else { written.unwrap_or(*d) };
             chip.set(ch.n, control::to_pwm(d.percent))
                 .map_err(|e| format!("couldn't set {}: {e}", ch.label))?;
             self.log(&ch.label, &d, "set");
             self.held.insert(ch.n, (ch.clone(), d));
         }
+        if rewrite {
+            self.rewrite_at = Some(Instant::now() + REWRITE);
+        }
         Ok(())
+    }
+
+    /// The machine just woke from sleep, which can reset the fan chip:
+    /// every fan's speed is written again at the next reading.
+    pub fn woke(&mut self) {
+        if !self.held.is_empty() {
+            eprintln!("airflow: woke from sleep; setting the fans again");
+        }
+        self.rewrite_at = None;
     }
 
     /// Lets go of every fan, says why, and waits before trying again.
@@ -293,6 +318,7 @@ impl Controller {
             }
         }
         self.held.clear();
+        self.rewrite_at = None;
     }
 }
 
@@ -532,6 +558,44 @@ mod tests {
             (sys.get("pwm4_enable").as_str(), sys.get("pwm4").as_str()),
             ("1", "141")
         );
+    }
+
+    /// Overwrites the fake chip's speed, as a chip that lost its target
+    /// would show it, then takes one more reading at the same temperature.
+    fn lose_target_then_step(sys: &FakeSys, c: &mut Controller) {
+        sys.put("pwm4", "0\n");
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+    }
+
+    #[test]
+    fn writes_every_speed_again_after_rewrite() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        lose_target_then_step(&sys, &mut c);
+        assert_eq!(
+            sys.get("pwm4"),
+            "0",
+            "within REWRITE, an unchanged speed isn't written"
+        );
+        c.rewrite_at = Some(Instant::now() - Duration::from_secs(1));
+        lose_target_then_step(&sys, &mut c);
+        assert_eq!(sys.get("pwm4"), "141", "written again once REWRITE is up");
+        assert!(
+            c.rewrite_at.is_some_and(|t| t > Instant::now()),
+            "and the next one is set"
+        );
+    }
+
+    #[test]
+    fn writes_every_speed_again_after_waking() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        c.woke();
+        lose_target_then_step(&sys, &mut c);
+        assert_eq!(sys.get("pwm4"), "141");
+        assert_eq!(sys.get("pwm5"), "141");
     }
 
     #[test]
