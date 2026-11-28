@@ -1,0 +1,146 @@
+use airflow::hwmon::{self, Chip, Kind};
+use clap::{Parser, Subcommand};
+use std::path::Path;
+use std::process::ExitCode;
+
+/// Watch your machine's temperatures and fan speeds.
+#[derive(Parser)]
+#[command(name = "airflow", version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// One line: the CPU and GPU temperatures and the fans' speeds
+    Status {
+        /// Print every chip as JSON, for scripts
+        #[arg(long)]
+        json: bool,
+    },
+    /// Every temperature and fan, grouped by chip
+    Sensors {
+        /// Print every chip as JSON, for scripts
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let chips = hwmon::read_all(Path::new(hwmon::ROOT));
+    match cli.command.unwrap_or(Command::Status { json: false }) {
+        Command::Status { json: true } | Command::Sensors { json: true } => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&chips).expect("chips serialize")
+            );
+        }
+        Command::Status { json: false } => println!("{}", summary(&chips)),
+        Command::Sensors { json: false } => print!("{}", table(&chips)),
+    }
+    if chips.is_empty() {
+        eprintln!("airflow: no sensors found under {}", hwmon::ROOT);
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+/// `CPU 32°C · GPU 41°C · 3 fans, 585–630 RPM`
+fn summary(chips: &[Chip]) -> String {
+    let mut parts = Vec::new();
+    for kind in [Kind::Cpu, Kind::Gpu] {
+        if let Some(t) = chips
+            .iter()
+            .filter(|c| c.kind == kind)
+            .find_map(Chip::main_temp)
+        {
+            parts.push(format!("{} {:.0}°C", kind.title(), t));
+        }
+    }
+    let rpms: Vec<u32> = chips
+        .iter()
+        .filter(|c| c.kind == Kind::Board)
+        .flat_map(|c| c.fans.iter().map(|f| f.rpm))
+        .collect();
+    match (rpms.iter().min(), rpms.iter().max()) {
+        (Some(lo), Some(hi)) if lo == hi => parts.push(format!("{} fans, {lo} RPM", rpms.len())),
+        (Some(lo), Some(hi)) => parts.push(format!("{} fans, {lo}–{hi} RPM", rpms.len())),
+        _ => {}
+    }
+    parts.join(" · ")
+}
+
+fn table(chips: &[Chip]) -> String {
+    let width = chips
+        .iter()
+        .flat_map(|c| {
+            c.temps
+                .iter()
+                .map(|t| &t.label)
+                .chain(c.fans.iter().map(|f| &f.label))
+        })
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut out = String::new();
+    for chip in chips {
+        out += &format!("{} ({})\n", chip.kind.title(), chip.driver);
+        for t in &chip.temps {
+            out += &format!("  {:width$}  {:>6.1}°C\n", t.label, t.celsius);
+        }
+        for f in &chip.fans {
+            out += &format!("  {:width$}  {:>5} RPM\n", f.label, f.rpm);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airflow::hwmon::{Fan, Temp};
+
+    fn chip(kind: Kind, temps: &[(&str, f64)], fans: &[u32]) -> Chip {
+        Chip {
+            kind,
+            driver: "test".into(),
+            temps: temps
+                .iter()
+                .map(|(l, c)| Temp {
+                    label: (*l).into(),
+                    celsius: *c,
+                })
+                .collect(),
+            fans: fans
+                .iter()
+                .enumerate()
+                .map(|(i, rpm)| Fan {
+                    label: format!("Fan {i}"),
+                    rpm: *rpm,
+                    channel: i as u32 + 1,
+                })
+                .collect(),
+            path: Default::default(),
+        }
+    }
+
+    #[test]
+    fn summary_names_cpu_gpu_and_the_fan_range() {
+        let chips = [
+            chip(Kind::Cpu, &[("Tctl", 32.4)], &[]),
+            chip(Kind::Gpu, &[("Edge", 41.0), ("Hotspot", 45.0)], &[0]),
+            chip(Kind::Board, &[("CPU", 32.0)], &[617, 585, 630]),
+        ];
+        assert_eq!(summary(&chips), "CPU 32°C · GPU 41°C · 3 fans, 585–630 RPM");
+    }
+
+    #[test]
+    fn summary_leaves_out_what_isnt_there() {
+        assert_eq!(
+            summary(&[chip(Kind::Cpu, &[("Tctl", 50.0)], &[])]),
+            "CPU 50°C"
+        );
+    }
+}
