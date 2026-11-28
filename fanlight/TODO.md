@@ -51,6 +51,11 @@ tests keep it in step with the code. Do the same here.
 - [ ] The README says `mise use -g rust`; Omarchy's own way is
       `omarchy install dev-env rust` (it installs clang and rustup).
 - [ ] `bin/install`'s "cargo not found" message says the same.
+- [ ] `bin/install` enables the widget right after asking the shell to
+      rescan its plugins, but the rescan runs in the background, so on a
+      fresh install `omarchy plugin enable` can say the plugin "is not
+      known". Wait for it in `omarchy-shell shell listPlugins` first, as
+      airflow's `bin/install` does.
 - [ ] `bin/install` fails from a shell that didn't read your profile,
       such as Claude Code's `!` commands: cargo lives in `~/.cargo/bin`,
       which only the profile puts on PATH. Look there, then ask mise,

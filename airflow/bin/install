@@ -151,6 +151,13 @@ systemctl --user restart airflow.service
 # Put the widget beside fanlight's, or the tray, the first time; later runs
 # leave it wherever it has been moved to.
 omarchy-shell shell rescanPlugins >/dev/null
+# The shell rescans in the background, so wait until it knows the plugin
+# before placing it. (A [[ ]] match, not `| grep -q`, which fails under
+# pipefail when grep stops reading early.)
+for _ in $(seq 1 20); do
+  [[ $(omarchy-shell shell listPlugins 2>/dev/null) == *'"id":"airflow.panel"'* ]] && break
+  sleep 0.5
+done
 if ! grep -q '"airflow.panel"' "$HOME/.config/omarchy/shell.json" 2>/dev/null; then
   if grep -q '"fanlight.panel"' "$HOME/.config/omarchy/shell.json" 2>/dev/null; then
     omarchy plugin enable airflow.panel --after fanlight.panel
