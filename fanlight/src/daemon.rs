@@ -25,6 +25,11 @@ const THEME_CHECK: Duration = Duration::from_secs(1);
 /// the theme file is read. A theme switch triggers it at once anyway.
 const BORDER_CHECK: Duration = Duration::from_secs(5);
 const RECONNECT: Duration = Duration::from_secs(2);
+/// Time lost to the monotonic clock beyond this means the machine slept.
+/// Well above a loop's longest stall, well below any real sleep.
+const SLEPT: f64 = 5.0;
+/// The service `bin/install` sets up to run OpenRGB's server.
+const OPENRGB_SERVICE: &str = "fanlight-openrgb.service";
 /// Often enough for the bar icon to follow the fade with its own easing.
 const COLOR_PUSH: Duration = Duration::from_millis(200);
 /// LEDs given to a header OpenRGB has never been told the length of.
@@ -169,6 +174,26 @@ impl Hardware {
         self.sent = None;
     }
 
+    /// Suspend or hibernate resets the lighting controllers, but OpenRGB
+    /// keeps writing to the ones it opened before, without an error, and
+    /// the fans stay dark. Restarting its server makes it find them again.
+    /// A server fanlight didn't start is left alone; it's only reconnected.
+    fn woke(&mut self, own_server: bool) {
+        eprintln!("fanlight: woke from sleep; reconnecting to OpenRGB");
+        if own_server {
+            let restarted = std::process::Command::new("systemctl")
+                .args(["--user", "--no-block", "restart", OPENRGB_SERVICE])
+                .status();
+            if !matches!(restarted, Ok(s) if s.success()) {
+                eprintln!("fanlight: couldn't restart {OPENRGB_SERVICE}");
+            }
+        }
+        self.client = None;
+        self.targets.clear();
+        self.retry_at = Instant::now() + RECONNECT;
+        self.problem = "Waking the fan lights after sleep…".into();
+    }
+
     fn fail(&mut self, e: &io::Error) {
         self.client = None;
         self.targets.clear();
@@ -293,12 +318,50 @@ impl ThemeWatch {
     }
 }
 
+/// Notices sleep by comparing two clocks: `/proc/uptime` keeps counting
+/// while the machine sleeps, the monotonic clock behind `Instant` doesn't.
+struct SleepWatch {
+    uptime: Option<f64>,
+    at: Instant,
+}
+
+impl SleepWatch {
+    fn new() -> Self {
+        SleepWatch {
+            uptime: uptime(),
+            at: Instant::now(),
+        }
+    }
+
+    /// Returns whether the machine slept since the last check.
+    fn check(&mut self) -> bool {
+        let (before, at) = (self.uptime, self.at);
+        self.uptime = uptime();
+        self.at = Instant::now();
+        match (before, self.uptime) {
+            (Some(a), Some(b)) => slept(b - a, self.at.duration_since(at).as_secs_f64()),
+            _ => false,
+        }
+    }
+}
+
+fn uptime() -> Option<f64> {
+    let text = std::fs::read_to_string("/proc/uptime").ok()?;
+    text.split_whitespace().next()?.parse().ok()
+}
+
+/// Whether the clock that counts sleep ran ahead of the one that doesn't.
+fn slept(with_sleep: f64, awake: f64) -> bool {
+    with_sleep - awake > SLEPT
+}
+
 pub fn run() -> io::Result<()> {
     let socket = socket_path();
     let listener = bind(&socket)?;
     let settings_path = settings::path();
-    let addr =
-        std::env::var("FANLIGHT_OPENRGB").unwrap_or_else(|_| openrgb::DEFAULT_ADDR.to_string());
+    let custom_addr = std::env::var("FANLIGHT_OPENRGB").ok();
+    let own_server = custom_addr.is_none();
+    let addr = custom_addr.unwrap_or_else(|| openrgb::DEFAULT_ADDR.to_string());
 
     let clients: Clients = Arc::new(Mutex::new(Vec::new()));
     let (events_tx, events) = mpsc::channel();
@@ -317,10 +380,16 @@ pub fn run() -> io::Result<()> {
     let mut theme_at = Instant::now();
     let mut pushed_color = current;
     let mut color_at = Instant::now();
+    let mut sleep = SleepWatch::new();
     eprintln!("fanlight: listening on {}", socket.display());
 
     loop {
-        let mut dirty = hw.ensure();
+        let mut dirty = false;
+        if sleep.check() {
+            hw.woke(own_server);
+            dirty = true;
+        }
+        dirty |= hw.ensure();
         if dirty && !hw.problem.is_empty() {
             eprintln!("fanlight: {}", hw.problem);
         }
@@ -413,4 +482,21 @@ fn broadcast(clients: &Clients, text: &str) {
         .lock()
         .unwrap()
         .retain_mut(|(_, stream)| send_line(stream, text));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gap_between_the_clocks_means_the_machine_slept() {
+        assert!(!slept(0.5, 0.5), "an ordinary loop");
+        assert!(!slept(3.0, 0.5), "a short stall isn't sleep");
+        assert!(slept(3600.0, 0.5), "an hour asleep");
+    }
+
+    #[test]
+    fn uptime_reads_from_proc() {
+        assert!(uptime().is_some_and(|u| u > 0.0));
+    }
 }

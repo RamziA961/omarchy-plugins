@@ -125,6 +125,11 @@ panel shows the same message under the slider.
   chains since every LED shows the same color. If you've sized a header in
   the OpenRGB app, fanlight keeps your size; make it big enough for every fan
   on that header.
+- **The fans go dark after sleep.** Suspend and hibernate reset the lighting
+  controller, and OpenRGB doesn't notice, so its colors go nowhere. fanlight
+  watches for the wake and restarts `fanlight-openrgb` to bring the lights
+  back; it takes a few seconds. If you point fanlight at another server with
+  `FANLIGHT_OPENRGB`, restart that server after waking instead.
 - **Nothing lights at all.** Run `cargo run --example probe` to list what
   OpenRGB can see and which devices fanlight would drive, then
   `cargo run --release --example lighttest` to show blue, red, a fade, and
