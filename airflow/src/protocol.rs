@@ -1,7 +1,8 @@
 //! The messages the daemon sends over its socket, one JSON object per line.
 //! The bar panel parses them in QML; the CLI reads them back with serde.
 //!
-//! - `{"type":"state","chips":[...],"warm":65.0,"hot":85.0,"read_at":...}`
+//! - `{"type":"state","chips":[...],"warm":65.0,"hot":85.0,`
+//!   `"theme":{"yellow":"#e0af68","red":"#f7768e"},"read_at":...}`
 //!   to each client as soon as it connects, and to everyone after every
 //!   reading, changed or not. A client that hears nothing for a few seconds
 //!   knows the daemon is stuck, and `read_at` says how old a state is.
@@ -11,15 +12,22 @@
 //! airflow only reports for now, so nothing goes the other way.
 
 use crate::config::Config;
-use crate::hwmon::Chip;
+use crate::hwmon::{self, Chip, Kind};
+use crate::theme::Theme;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct State {
+    /// The CPU's and the GPU's own temperatures in °C, picked out of the
+    /// chips here so the panel doesn't have to know which sensor counts.
+    pub cpu: Option<f64>,
+    pub gpu: Option<f64>,
     pub chips: Vec<Chip>,
     /// Where the bar icon turns yellow, then red, by the CPU in °C.
     pub warm: f64,
     pub hot: f64,
+    /// The theme's yellow and red, which the shell doesn't offer itself.
+    pub theme: Theme,
     /// When the sensors were read, in seconds since the Unix epoch.
     pub read_at: f64,
 }
@@ -30,11 +38,14 @@ pub const STALE_AFTER: f64 = 3.0;
 
 impl State {
     /// A state read just now.
-    pub fn new(chips: Vec<Chip>, config: &Config) -> State {
+    pub fn new(chips: Vec<Chip>, config: &Config, theme: Theme) -> State {
         State {
+            cpu: hwmon::main_temp(&chips, Kind::Cpu),
+            gpu: hwmon::main_temp(&chips, Kind::Gpu),
             chips,
             warm: config.warm,
             hot: config.hot,
+            theme,
             read_at: unix_now(),
         }
     }
@@ -93,6 +104,7 @@ mod tests {
                 }],
             }],
             &Config::default(),
+            Theme::default(),
         )
     }
 
@@ -100,11 +112,13 @@ mod tests {
     fn wire_format_is_one_tagged_line() {
         let line = Message::State(state()).line();
         assert!(
-            line.starts_with(r#"{"type":"state","chips":[{"kind":"board""#),
+            line.starts_with(r#"{"type":"state","cpu":null,"gpu":null,"chips":[{"kind":"board""#),
             "{line}"
         );
         assert!(
-            line.contains(r#""warm":65.0,"hot":85.0,"read_at":"#),
+            line.contains(
+                r##""warm":65.0,"hot":85.0,"theme":{"yellow":"#e0af68","red":"#f7768e"},"read_at":"##
+            ),
             "{line}"
         );
         assert!(!line.contains('\n'), "one message per line");

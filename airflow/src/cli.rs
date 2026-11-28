@@ -5,6 +5,7 @@ use crate::config;
 use crate::daemon;
 use crate::hwmon::{self, Chip, Kind};
 use crate::protocol::{self, Message, State};
+use crate::theme;
 use clap::{Parser, Subcommand};
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
@@ -81,6 +82,7 @@ fn current_state() -> State {
         State::new(
             hwmon::read_all(Path::new(hwmon::ROOT)),
             &config::load(&config::path()),
+            theme::load(&theme::path()),
         )
     })
 }
@@ -106,11 +108,7 @@ fn from_daemon() -> Option<State> {
 fn summary(chips: &[Chip]) -> String {
     let mut parts = Vec::new();
     for kind in [Kind::Cpu, Kind::Gpu] {
-        if let Some(t) = chips
-            .iter()
-            .filter(|c| c.kind == kind)
-            .find_map(Chip::main_temp)
-        {
+        if let Some(t) = hwmon::main_temp(chips, kind) {
             parts.push(format!("{} {:.0}°C", kind.title(), t));
         }
     }

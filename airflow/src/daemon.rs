@@ -5,6 +5,7 @@
 use crate::config::{self, Config};
 use crate::hwmon;
 use crate::protocol::{Message, State};
+use crate::theme;
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -65,22 +66,34 @@ pub fn run() -> io::Result<()> {
     let socket = socket_path();
     let listener = bind(&socket)?;
     eprintln!("airflow: listening on {}", socket.display());
-    serve(listener, Path::new(hwmon::ROOT), &config::path(), TICK)
+    serve(listener, &Sources::system(), TICK)
 }
 
-/// Reads `root` every `tick` and serves what it finds on `listener`.
+/// Where the daemon reads from. Tests point these at files of their own.
+pub struct Sources {
+    pub hwmon: PathBuf,
+    pub config: PathBuf,
+    pub theme: PathBuf,
+}
+
+impl Sources {
+    pub fn system() -> Sources {
+        Sources {
+            hwmon: PathBuf::from(hwmon::ROOT),
+            config: config::path(),
+            theme: theme::path(),
+        }
+    }
+}
+
+/// Reads the sources every `tick` and serves what it finds on `listener`.
 /// Split from `run` so tests can point it at a fake sysfs and socket.
-pub fn serve(
-    listener: UnixListener,
-    root: &Path,
-    config_path: &Path,
-    tick: Duration,
-) -> io::Result<()> {
-    let mut config_text = std::fs::read_to_string(config_path).ok();
-    let mut config = config::from_text(config_text.as_deref(), config_path);
+pub fn serve(listener: UnixListener, sources: &Sources, tick: Duration) -> io::Result<()> {
+    let mut config_text = std::fs::read_to_string(&sources.config).ok();
+    let mut config = config::from_text(config_text.as_deref(), &sources.config);
     // Read once before accepting anyone, so no client sees an empty state.
     let hub = Arc::new(Mutex::new(Hub {
-        latest: state_line(root, &config),
+        latest: state_line(sources, &config),
         clients: Vec::new(),
     }));
     {
@@ -89,22 +102,29 @@ pub fn serve(
     }
     loop {
         std::thread::sleep(tick);
-        let text = std::fs::read_to_string(config_path).ok();
+        // Parsed again only when it changes, so a broken config warns once
+        // rather than every second.
+        let text = std::fs::read_to_string(&sources.config).ok();
         if text != config_text {
-            config = config::from_text(text.as_deref(), config_path);
+            config = config::from_text(text.as_deref(), &sources.config);
             config_text = text;
         }
         // Sent every time, changed or not: the steady beat is how clients
         // tell a quiet machine from a stuck daemon.
-        let line = state_line(root, &config);
+        let line = state_line(sources, &config);
         let mut hub = hub.lock().unwrap();
         hub.clients.retain_mut(|c| send_line(c, &line));
         hub.latest = line;
     }
 }
 
-fn state_line(root: &Path, config: &Config) -> String {
-    Message::State(State::new(hwmon::read_all(root), config)).line()
+fn state_line(sources: &Sources, config: &Config) -> String {
+    let state = State::new(
+        hwmon::read_all(&sources.hwmon),
+        config,
+        theme::load(&sources.theme),
+    );
+    Message::State(state).line()
 }
 
 fn accept_loop(listener: UnixListener, hub: Arc<Mutex<Hub>>) {
@@ -141,12 +161,17 @@ mod tests {
         std::fs::write(chip.join("temp1_label"), "Tctl\n").unwrap();
         std::fs::write(chip.join("temp1_input"), "40000\n").unwrap();
         std::fs::write(dir.join("airflow.toml"), "warm = 60\n").unwrap();
+        std::fs::write(dir.join("colors.toml"), "red = \"#ff0000\"\n").unwrap();
 
         let socket = dir.join("airflow.sock");
         let listener = bind(&socket).unwrap();
         assert!(bind(&socket).is_err(), "a second daemon is refused");
-        let (root, config) = (dir.join("sys"), dir.join("airflow.toml"));
-        std::thread::spawn(move || serve(listener, &root, &config, Duration::from_millis(20)));
+        let sources = Sources {
+            hwmon: dir.join("sys"),
+            config: dir.join("airflow.toml"),
+            theme: dir.join("colors.toml"),
+        };
+        std::thread::spawn(move || serve(listener, &sources, Duration::from_millis(20)));
 
         let stream = UnixStream::connect(&socket).unwrap();
         stream
@@ -163,6 +188,7 @@ mod tests {
         let first = next();
         assert_eq!(first.chips[0].main_temp(), Some(40.0));
         assert_eq!((first.warm, first.hot), (60.0, config::DEFAULT_HOT));
+        assert_eq!(first.theme.red, "#ff0000");
         let again = next();
         assert_eq!(again.chips, first.chips, "unchanged readings still arrive");
         assert!(again.read_at >= first.read_at);

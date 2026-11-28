@@ -84,6 +84,15 @@ impl Chip {
     }
 }
 
+/// The temperature that stands for a kind of chip, such as the CPU's: the
+/// first chip of that kind that has one.
+pub fn main_temp(chips: &[Chip], kind: Kind) -> Option<f64> {
+    chips
+        .iter()
+        .filter(|c| c.kind == kind)
+        .find_map(Chip::main_temp)
+}
+
 /// Every chip worth showing, in a steady order: by kind, then by where it
 /// was found.
 pub fn read_all(root: &Path) -> Vec<Chip> {
