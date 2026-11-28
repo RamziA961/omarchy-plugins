@@ -235,7 +235,7 @@ Panel {
   }
 
   // Wind glyph, title, and a word for the warmth with the CPU and GPU.
-  // Not fanlight's fan, so the two panels are easy to tell apart.
+  // Not halo's fan, so the two panels are easy to tell apart.
   component Hero: Item {
     implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight)
 

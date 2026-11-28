@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Builds halo and installs it for this user, so it needs no root:
+#   ~/.local/bin/halo                 the daemon and CLI
+#   ~/.config/systemd/user/           halo and its OpenRGB server
+#   ~/.config/omarchy/plugins/halo/   the bar panel
+#   ~/.config/halo/halo.toml          the config, only if there's none
+# Run it again after any change; it replaces what it installed before.
+# halo used to be called fanlight; an install under the old name is moved
+# across, settings, config and bar position included.
+set -euo pipefail
+
+# Run as yourself: halo is installed for you, and nothing here needs
+# root. Under sudo, $HOME and the user services would be root's.
+if [[ $EUID -eq 0 ]]; then
+  echo "halo: run this as yourself, without sudo" >&2
+  exit 1
+fi
+
+cd "$(dirname "$0")/.."
+
+bin_dir="$HOME/.local/bin"
+unit_dir="$HOME/.config/systemd/user"
+plugin_dir="$HOME/.config/omarchy/plugins/halo"
+
+# A shell that didn't read your profile may not have Rust on its PATH.
+if ! command -v cargo >/dev/null; then
+  [[ -x $HOME/.cargo/bin/cargo ]] && PATH="$HOME/.cargo/bin:$PATH"
+fi
+if ! command -v cargo >/dev/null && command -v mise >/dev/null; then
+  eval "$(mise env -s bash)"
+fi
+command -v cargo >/dev/null || { echo "halo: cargo not found; install Rust first: omarchy install dev-env rust" >&2; exit 1; }
+command -v openrgb >/dev/null || { echo "halo: openrgb not found; install it with: omarchy pkg add openrgb" >&2; exit 1; }
+
+cargo build --release --locked
+cargo test --release --locked --quiet
+
+# fanlight was halo's old name. Take an old install down, and move its
+# settings and config across unless halo has its own already. The widget
+# is swapped below, once the shell knows halo's.
+state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+if [[ -e $unit_dir/fanlight.service || -e $bin_dir/fanlight ]]; then
+  echo "halo: taking down the old fanlight install"
+  systemctl --user disable --now fanlight.service fanlight-openrgb.service 2>/dev/null || true
+  rm -f "$unit_dir/fanlight.service" "$unit_dir/fanlight-openrgb.service" "$bin_dir/fanlight"
+  # The old daemon leaves its socket behind when it stops.
+  rm -f "${XDG_RUNTIME_DIR:-/nonexistent}/fanlight.sock"
+  systemctl --user daemon-reload
+fi
+if [[ -d $state_home/fanlight && ! -e $state_home/halo ]]; then
+  mv "$state_home/fanlight" "$state_home/halo"
+  echo "halo: moved your settings to $state_home/halo"
+fi
+if [[ -f $config_home/fanlight/fanlight.toml && ! -e $config_home/halo/halo.toml ]]; then
+  mkdir -p "$config_home/halo"
+  mv "$config_home/fanlight/fanlight.toml" "$config_home/halo/halo.toml"
+  rmdir "$config_home/fanlight" 2>/dev/null || true
+  echo "halo: moved your config to $config_home/halo/halo.toml"
+fi
+
+# The config is the user's from here on: copy the template only when
+# there's no config yet, so reinstalling never undoes their edits.
+config_file="${XDG_CONFIG_HOME:-$HOME/.config}/halo/halo.toml"
+if [[ ! -e $config_file ]]; then
+  install -Dm644 halo.toml "$config_file"
+  echo "halo: wrote $config_file"
+fi
+
+install -Dm755 target/release/halo "$bin_dir/halo"
+install -Dm644 -t "$unit_dir" systemd/halo.service systemd/halo-openrgb.service
+
+# Replace the plugin folder whole, so files removed here don't linger, but
+# only a folder that is ours.
+if [[ -e $plugin_dir && ! -f $plugin_dir/manifest.json ]]; then
+  echo "halo: $plugin_dir exists and isn't a halo plugin; leaving it alone" >&2
+  exit 1
+fi
+rm -rf "$plugin_dir"
+mkdir -p "$plugin_dir"
+cp -r plugin/. "$plugin_dir/"
+
+systemctl --user daemon-reload
+systemctl --user enable --now halo-openrgb.service
+systemctl --user enable halo.service
+systemctl --user restart halo.service
+
+# Put the widget beside the tray the first time, or where fanlight's was;
+# later runs leave it wherever it has been moved to.
+omarchy-shell shell rescanPlugins >/dev/null
+# The shell rescans in the background, so wait until it knows the plugin
+# before placing it. (A [[ ]] match, not `| grep -q`, which fails under
+# pipefail when grep stops reading early.)
+for _ in $(seq 1 20); do
+  [[ $(omarchy-shell shell listPlugins 2>/dev/null) == *'"id":"halo.panel"'* ]] && break
+  sleep 0.5
+done
+shell_json="$HOME/.config/omarchy/shell.json"
+if ! grep -q '"halo.panel"' "$shell_json" 2>/dev/null; then
+  if grep -q '"fanlight.panel"' "$shell_json" 2>/dev/null; then
+    omarchy plugin enable halo.panel --after fanlight.panel
+    omarchy plugin disable fanlight.panel
+  else
+    omarchy plugin enable halo.panel --after omarchy.tray
+  fi
+fi
+old_plugin="$HOME/.config/omarchy/plugins/fanlight"
+if [[ -f $old_plugin/manifest.json ]]; then
+  rm -rf "$old_plugin"
+fi
+
+echo "halo: installed. $("$bin_dir/halo" status 2>&1 | head -1 || true)"

@@ -1,4 +1,4 @@
-//! Where fanlight keeps things: the folders the XDG base directory spec
+//! Where halo keeps things: the folders the XDG base directory spec
 //! names, falling back to their usual places under `$HOME` when a variable
 //! is unset or empty.
 
@@ -14,7 +14,7 @@ pub fn config_home() -> PathBuf {
 }
 
 /// `$XDG_STATE_HOME`, or `~/.local/state`: files programs keep for
-/// themselves, such as fanlight's settings.
+/// themselves, such as halo's settings.
 pub fn state_home() -> PathBuf {
     xdg("XDG_STATE_HOME").unwrap_or_else(|| home().join(".local/state"))
 }

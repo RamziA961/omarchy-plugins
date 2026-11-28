@@ -10,8 +10,8 @@ import qs.Ui
 // long each color takes to fade into the next.
 Panel {
   id: root
-  moduleName: "fanlight"
-  ipcTarget: "fanlight"
+  moduleName: "halo"
+  ipcTarget: "halo"
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color dim: Qt.darker(foreground, 1.55)

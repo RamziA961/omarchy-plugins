@@ -1,5 +1,5 @@
 [package]
-name = "fanlight"
+name = "halo"
 version = "0.1.0"
 edition = "2024"
 description = "Fade your fan lights through the Omarchy theme's colors"

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "id": "fanlight.panel",
-  "name": "Fan lights",
+  "id": "halo.panel",
+  "name": "Halo",
   "version": "0.1.0",
   "author": "ramzi",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "barWidget": "Panel.qml"
   },
   "barWidget": {
-    "displayName": "Fan lights",
+    "displayName": "Halo",
     "description": "Cycle the fans through the theme's colors, pick one to hold, or turn them off.",
     "category": "Hardware",
     "allowMultiple": false,

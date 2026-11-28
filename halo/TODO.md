@@ -1,23 +1,12 @@
-# fanlight to-do
+# halo to-do
 
-## Rename fanlight
+## Rename fanlight to halo
 
-The name isn't a keeper. Pick a new one, then rename everything that
-carries it, and move what's already installed across so nothing is lost:
-
-- [ ] The crate and binary (`Cargo.toml`, `~/.local/bin/fanlight`)
-- [ ] Both user services (`fanlight.service`, `fanlight-openrgb.service`)
-- [ ] The socket (`$XDG_RUNTIME_DIR/fanlight.sock`) and the client name
-      sent to OpenRGB
-- [ ] The settings folder (`~/.local/state/fanlight/`): carry the
-      existing `settings.toml` over
-- [ ] The plugin ID (`fanlight.panel`), its folder in
-      `~/.config/omarchy/plugins/`, and the bar placement in
-      `~/.config/omarchy/shell.json`, so the widget stays where it is
-- [ ] Strings, the README, and airflow's `bin/install`, which places its
-      widget after `fanlight.panel`
-- [ ] `bin/install` takes the old install down (services, binary, plugin)
-      before putting the new one up
+Done: the crate, binary, services, socket, client name, settings and
+config folders, plugin ID and strings carry the new name, and
+`bin/install` moves an existing fanlight install across: it takes the old
+services, binary and plugin down, moves the settings and config, and puts
+the widget where fanlight's was.
 
 ## Move the CLI to clap
 
@@ -34,8 +23,8 @@ airflow ships `airflow.toml` with every setting at its default and a line
 on each, `bin/install` copies it into place only when there's none, and
 tests keep it in step with the code. Do the same here.
 
-- [x] Decide what goes in it first. Today fanlight's only TOML is
-      `~/.local/state/fanlight/settings.toml`, which the daemon rewrites
+- [x] Decide what goes in it first. Today halo's only TOML is
+      `~/.local/state/halo/settings.toml`, which the daemon rewrites
       on every change in the panel, so hand edits there get overwritten.
       A template fits the settings that are set by hand rather than from
       the panel (such as `vivid`, the LED count for unsized headers, or
@@ -65,7 +54,7 @@ tests keep it in step with the code. Do the same here.
 
 ## Clean-up pass
 
-Once the items above are done, read the whole of fanlight again for:
+Once the items above are done, read the whole of halo again for:
 
 - [x] Code nothing uses, and comments that no longer match the code
 - [x] Parsing done by hand where serde and the `toml` crate would do,

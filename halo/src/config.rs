@@ -1,5 +1,5 @@
-//! The user's config, in `~/.config/fanlight/fanlight.toml`: settings set
-//! once by hand rather than from the panel. fanlight only reads it, and the
+//! The user's config, in `~/.config/halo/halo.toml`: settings set
+//! once by hand rather than from the panel. halo only reads it, and the
 //! daemon picks up changes within a second, without a restart. What the
 //! panel sets (power, mode, color, fade time) is kept in the state file
 //! instead; see `settings`.
@@ -17,7 +17,7 @@ pub const DEFAULT_LEDS: u32 = 120;
 /// More than any fan chain on one header; the driver caps it anyway.
 const MAX_LEDS: u32 = 1000;
 
-/// A setting fanlight doesn't know is an error, so a misspelling is
+/// A setting halo doesn't know is an error, so a misspelling is
 /// reported instead of quietly doing nothing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -66,7 +66,7 @@ impl Config {
         }
     }
 
-    /// Whether this is the server fanlight runs itself, which it may
+    /// Whether this is the server halo runs itself, which it may
     /// restart after the machine wakes.
     pub fn own_server(&self) -> bool {
         self.openrgb == openrgb::DEFAULT_ADDR
@@ -89,7 +89,7 @@ fn whole_or_fraction<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
 }
 
 pub fn path() -> PathBuf {
-    paths::config_home().join("fanlight/fanlight.toml")
+    paths::config_home().join("halo/halo.toml")
 }
 
 /// Reads and parses the config at `path`, as `from_text` does.
@@ -102,12 +102,12 @@ pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
 }
 
 /// A missing file gives the defaults. So does one that isn't valid TOML or
-/// names a setting fanlight doesn't know, with a warning that says which,
+/// names a setting halo doesn't know, with a warning that says which,
 /// rather than stopping the daemon over a typo.
 pub fn from_text(text: Option<&str>, path: &Path) -> Config {
     match text {
         Some(text) => parse(text).unwrap_or_else(|e| {
-            eprintln!("fanlight: ignoring {}: {e}", path.display());
+            eprintln!("halo: ignoring {}: {e}", path.display());
             Config::default()
         }),
         None => Config::default(),
@@ -119,12 +119,12 @@ mod tests {
     use super::*;
 
     /// The template bin/install copies into place. It must stay valid and
-    /// show the same values fanlight uses when a setting is left out.
-    const TEMPLATE: &str = include_str!("../fanlight.toml");
+    /// show the same values halo uses when a setting is left out.
+    const TEMPLATE: &str = include_str!("../halo.toml");
 
     #[test]
     fn the_template_parses_to_the_defaults() {
-        let parsed: Config = toml::from_str(TEMPLATE).expect("fanlight.toml is valid TOML");
+        let parsed: Config = toml::from_str(TEMPLATE).expect("halo.toml is valid TOML");
         assert_eq!(parsed, Config::default());
         assert_eq!(parsed.clone().sanitized(), parsed, "and they're sane");
     }
@@ -135,10 +135,10 @@ mod tests {
         let every: toml::Table =
             toml::from_str(&toml::to_string(&Config::default()).unwrap()).unwrap();
         for key in every.keys() {
-            assert!(table.contains_key(key), "fanlight.toml is missing `{key}`");
+            assert!(table.contains_key(key), "halo.toml is missing `{key}`");
         }
         for key in table.keys() {
-            assert!(every.contains_key(key), "fanlight.toml has unknown `{key}`");
+            assert!(every.contains_key(key), "halo.toml has unknown `{key}`");
         }
     }
 
@@ -164,14 +164,14 @@ mod tests {
     fn a_misspelled_setting_is_an_error_that_names_it() {
         let e = parse("vivd = 0.5").unwrap_err().to_string();
         assert!(e.contains("vivd"), "{e}");
-        let p = Path::new("fanlight.toml");
+        let p = Path::new("halo.toml");
         assert_eq!(from_text(Some("vivd = 0.5"), p), Config::default());
         assert_eq!(from_text(Some("vivid = [1"), p), Config::default());
         assert_eq!(from_text(None, p), Config::default());
     }
 
     #[test]
-    fn only_the_default_address_is_fanlights_own_server() {
+    fn only_the_default_address_is_its_own_server() {
         assert!(Config::default().own_server());
         assert!(!parse("openrgb = \"127.0.0.1:6743\"").unwrap().own_server());
     }

@@ -1,4 +1,4 @@
-//! The `fanlight` command: what each subcommand does and how it prints.
+//! The `halo` command: what each subcommand does and how it prints.
 //! `main.rs` only hands over to `run`.
 //!
 //! Every command but `daemon` is sent to the service as one line, such as
@@ -17,7 +17,7 @@ use std::time::Duration;
 
 /// Fade your fan lights through the Omarchy theme's colors.
 #[derive(Parser)]
-#[command(name = "fanlight", version)]
+#[command(name = "halo", version)]
 struct Cli {
     /// Print the full state as JSON, for scripts
     #[arg(long, global = true)]
@@ -65,7 +65,7 @@ impl Cmd {
     }
 }
 
-/// Parses the arguments and runs the command, as `fanlight` does.
+/// Parses the arguments and runs the command, as `halo` does.
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
     let Some(cmd) = cli.command else {
@@ -76,14 +76,14 @@ pub fn run() -> ExitCode {
     if let Cmd::Daemon = cmd {
         return match daemon::run() {
             Ok(()) => ExitCode::SUCCESS,
-            Err(e) => fail(&format!("fanlight daemon: {e}")),
+            Err(e) => fail(&format!("halo daemon: {e}")),
         };
     }
     let line = cmd.line();
     if line != "status"
         && let Err(e) = Command::parse(&line)
     {
-        return fail(&format!("fanlight: {e}"));
+        return fail(&format!("halo: {e}"));
     }
     match request(&line) {
         Ok((
@@ -102,10 +102,10 @@ pub fn run() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok((_, reply)) => fail(&format!(
-            "fanlight: {}",
+            "halo: {}",
             reply.error.as_deref().unwrap_or("the service refused that")
         )),
-        Err(e) => fail(&format!("fanlight: {e}")),
+        Err(e) => fail(&format!("halo: {e}")),
     }
 }
 
@@ -119,7 +119,7 @@ fn fail(message: &str) -> ExitCode {
 fn request(line: &str) -> Result<(String, Reply), String> {
     let path = daemon::socket_path();
     let mut stream = UnixStream::connect(&path).map_err(|_| {
-        "the fanlight service isn't running. Start it with: systemctl --user start fanlight"
+        "the halo service isn't running. Start it with: systemctl --user start halo"
             .to_string()
     })?;
     stream
@@ -130,9 +130,9 @@ fn request(line: &str) -> Result<(String, Reply), String> {
     loop {
         let mut text = String::new();
         match reader.read_line(&mut text) {
-            Ok(0) => return Err("the fanlight service closed the connection".into()),
+            Ok(0) => return Err("the halo service closed the connection".into()),
             Ok(_) => {}
-            Err(_) => return Err("the fanlight service didn't answer".into()),
+            Err(_) => return Err("the halo service didn't answer".into()),
         }
         let message: Message = serde_json::from_str(text.trim())
             .map_err(|e| format!("bad reply from the service: {e}"))?;
@@ -173,7 +173,7 @@ mod tests {
     use crate::protocol::Swatch;
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-        Cli::try_parse_from(std::iter::once("fanlight").chain(args.iter().copied()))
+        Cli::try_parse_from(std::iter::once("halo").chain(args.iter().copied()))
     }
 
     #[test]

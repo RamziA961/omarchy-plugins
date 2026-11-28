@@ -1,14 +1,14 @@
 [Unit]
 Description=Fade fan lights through the Omarchy theme's colors
-Wants=fanlight-openrgb.service
-After=fanlight-openrgb.service
+Wants=halo-openrgb.service
+After=halo-openrgb.service
 # The daemon asks Hyprland for the window border color, so it belongs to
 # the graphical session and stops with it.
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-ExecStart=%h/.local/bin/fanlight daemon
+ExecStart=%h/.local/bin/halo daemon
 # The daemon retries OpenRGB on its own; this covers the daemon itself.
 Restart=on-failure
 RestartSec=2

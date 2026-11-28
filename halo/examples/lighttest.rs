@@ -1,13 +1,13 @@
 // Lights the fans blue, red, a red-to-blue fade, then off, to check the
 // whole path to the hardware by eye.
-use fanlight::color::{BLACK, Rgb};
-use fanlight::config;
-use fanlight::openrgb::Client;
+use halo::color::{BLACK, Rgb};
+use halo::config;
+use halo::openrgb::Client;
 use std::time::{Duration, Instant};
 
 fn hold(
     client: &mut Client,
-    targets: &[fanlight::openrgb::Target],
+    targets: &[halo::openrgb::Target],
     secs: f64,
     color: impl Fn(f64) -> Rgb,
 ) -> std::io::Result<()> {
@@ -27,7 +27,7 @@ fn hold(
 }
 
 fn main() -> std::io::Result<()> {
-    // The server and LED count from fanlight's config, as the service uses.
+    // The server and LED count from halo's config, as the service uses.
     let config = config::load(&config::path());
     let mut client = Client::connect(&config.openrgb)?;
     let targets = client.prepare(config.leds)?;

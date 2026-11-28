@@ -2,16 +2,16 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Holds one connection to the fanlight daemon. The daemon pushes its whole
+// Holds one connection to the halo daemon. The daemon pushes its whole
 // state on connect and whenever anything changes, and the current color a
 // few times a second while it fades; commands go back as plain lines on
-// the same socket. See fanlight's src/protocol.rs.
+// the same socket. See halo's src/protocol.rs.
 Item {
   id: root
 
   readonly property string socketPath: {
     var runtime = Quickshell.env("XDG_RUNTIME_DIR")
-    return runtime ? runtime + "/fanlight.sock" : ""
+    return runtime ? runtime + "/halo.sock" : ""
   }
 
   // True once a state message has arrived on the open connection.

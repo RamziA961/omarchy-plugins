@@ -1,7 +1,7 @@
 [Unit]
-Description=OpenRGB SDK server for fanlight
+Description=OpenRGB SDK server for halo
 Documentation=https://openrgb.org
-# fanlight talks to the lights only through this server, which holds the
+# halo talks to the lights only through this server, which holds the
 # USB and I2C devices. It runs as the user: OpenRGB's udev rules grant the
 # access, so no root is needed.
 

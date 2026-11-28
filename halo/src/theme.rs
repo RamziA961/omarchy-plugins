@@ -40,7 +40,7 @@ impl Theme {
 }
 
 /// Omarchy's shell reads the theme from `~/.local/state`, whatever
-/// `$XDG_STATE_HOME` says, so fanlight does too.
+/// `$XDG_STATE_HOME` says, so halo does too.
 pub fn colors_path() -> PathBuf {
     paths::home().join(".local/state/omarchy/current/theme/colors.toml")
 }

@@ -1,7 +1,7 @@
-# fanlight config: settings you set once by hand. Edit freely; fanlight
+# halo config: settings you set once by hand. Edit freely; halo
 # picks up changes within a second. A setting left out takes its default,
 # shown here. Power, mode, color and fade time are set from the panel or
-# the CLI and kept in ~/.local/state/fanlight/settings.toml instead.
+# the CLI and kept in ~/.local/state/halo/settings.toml instead.
 
 # How strongly the theme's colors are saturated on the fans, from 0 (the
 # theme's own colors) to 1 (no white at all). LEDs make a soft color by
@@ -13,6 +13,6 @@ vivid = 1.0
 # simply unused. Headers you've sized in the OpenRGB app keep your size.
 leds = 120
 
-# Where OpenRGB's server listens. fanlight-openrgb.service runs one here;
+# Where OpenRGB's server listens. halo-openrgb.service runs one here;
 # point this elsewhere to use a server you run yourself.
 openrgb = "127.0.0.1:6742"

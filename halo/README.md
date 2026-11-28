@@ -1,4 +1,4 @@
-# fanlight
+# halo
 
 Fade your PC's fan lights through your Omarchy theme's colors, or hold one,
 from a fan icon in the bar.
@@ -14,7 +14,7 @@ from a fan icon in the bar.
   palette. The selected tile is outlined in your window border color.
 - The bar icon shows the color the fans are showing right now.
 
-fanlight talks to the lights through [OpenRGB](https://openrgb.org), so it
+halo talks to the lights through [OpenRGB](https://openrgb.org), so it
 works with whatever OpenRGB supports. It drives motherboard headers, coolers
 and LED strips, and leaves keyboards, mice, RAM and GPUs alone.
 
@@ -33,18 +33,18 @@ Then, from this folder, as yourself (not with sudo):
 bin/install
 ```
 
-That builds fanlight, runs its tests, and installs it for your user, with no
+That builds halo, runs its tests, and installs it for your user, with no
 root needed:
 
 | What | Where |
 |---|---|
-| The daemon and CLI | `~/.local/bin/fanlight` |
-| Two user services, started at login | `~/.config/systemd/user/fanlight.service`, `fanlight-openrgb.service` |
-| The bar panel | `~/.config/omarchy/plugins/fanlight/` |
-| The config, only if you have none | `~/.config/fanlight/fanlight.toml` |
+| The daemon and CLI | `~/.local/bin/halo` |
+| Two user services, started at login | `~/.config/systemd/user/halo.service`, `halo-openrgb.service` |
+| The bar panel | `~/.config/omarchy/plugins/halo/` |
+| The config, only if you have none | `~/.config/halo/halo.toml` |
 
 The first install puts the fan icon right after the tray in the bar. Move it
-with `omarchy bar move fanlight.panel --after <widget>` (or `--section`,
+with `omarchy bar move halo.panel --after <widget>` (or `--section`,
 `--index`), and later installs leave it where you put it. Run `bin/install` again after any change.
 
 To remove it all, run `bin/uninstall`. Your settings are kept.
@@ -74,12 +74,12 @@ cycling, from 1 to 60 seconds. It defaults to 6.
 The same controls work from a shell, and from scripts or keybindings:
 
 ```bash
-fanlight status            # what the fans are doing
-fanlight cycle             # fade through the theme's colors
-fanlight color blue        # hold one: red, orange, yellow, green, cyan, blue, magenta
-fanlight interval 8        # seconds each color takes to fade into the next
-fanlight off               # also: on, toggle
-fanlight status --json     # the full state, for scripts
+halo status            # what the fans are doing
+halo cycle             # fade through the theme's colors
+halo color blue        # hold one: red, orange, yellow, green, cyan, blue, magenta
+halo interval 8        # seconds each color takes to fade into the next
+halo off               # also: on, toggle
+halo status --json     # the full state, for scripts
 ```
 
 Each command exits 0 on success, or prints the problem to stderr and exits 1.
@@ -87,7 +87,7 @@ Each command exits 0 on success, or prints the problem to stderr and exits 1.
 ## Settings
 
 What you pick in the panel or with the commands above is saved as you pick
-it, in `~/.local/state/fanlight/settings.toml`:
+it, in `~/.local/state/halo/settings.toml`:
 
 ```toml
 power = true
@@ -102,7 +102,7 @@ dark.
 
 ## Config
 
-Settings you set once by hand are in `~/.config/fanlight/fanlight.toml`,
+Settings you set once by hand are in `~/.config/halo/halo.toml`,
 which `bin/install` creates when you have none:
 
 ```toml
@@ -114,53 +114,53 @@ leds = 120
 openrgb = "127.0.0.1:6742"
 ```
 
-fanlight picks up changes within a second; a new `leds` or `openrgb`
+halo picks up changes within a second; a new `leds` or `openrgb`
 reconnects to OpenRGB. A setting left out takes its default. A file that
 isn't valid TOML, or a misspelled setting, gives the defaults, and a value
 out of range resets only itself; the service's log says what was wrong.
 
 **`vivid`** is there because themes choose soft colors that look good on a
 dark screen, but an LED makes a soft color by adding white light, so theme
-colors look washed out on fans. At the default of 1, fanlight removes that
+colors look washed out on fans. At the default of 1, halo removes that
 white and keeps each color's hue, so Tokyo Night's pink-red `#f7768e`
 reaches the fans as `#f7002e`. The panel still shows the theme's own colors.
 
 **`leds`** matters only for a header OpenRGB has never been told the length
-of: fanlight sizes it to this many LEDs. Every LED shows the same color, so
+of: halo sizes it to this many LEDs. Every LED shows the same color, so
 LEDs past the end of a strip are simply unused. Headers you've sized in the
 OpenRGB app keep your size.
 
-**`openrgb`** is where `fanlight-openrgb.service` runs OpenRGB's server.
-Point it at a server you run yourself, and fanlight connects there instead.
+**`openrgb`** is where `halo-openrgb.service` runs OpenRGB's server.
+Point it at a server you run yourself, and halo connects there instead.
 
 
 ## Troubleshooting
 
-Start with `fanlight status`. It names the problem when there is one, and the
+Start with `halo status`. It names the problem when there is one, and the
 panel shows the same message under the slider.
 
 - **"Can't reach OpenRGB's server".** Start it with
-  `systemctl --user start fanlight-openrgb`, and check its log with
-  `journalctl --user -u fanlight-openrgb`. Only one program can hold OpenRGB's
+  `systemctl --user start halo-openrgb`, and check its log with
+  `journalctl --user -u halo-openrgb`. Only one program can hold OpenRGB's
   port, so if the OpenRGB app is set to start its own server, the service
   can't start; turn the app's server off. Opening the OpenRGB app while the
   service runs is fine: it connects to the service's server.
-- **"The fanlight service isn't running".** Start it with
-  `systemctl --user start fanlight`. Its log is
-  `journalctl --user -u fanlight`.
+- **"The halo service isn't running".** Start it with
+  `systemctl --user start halo`. Its log is
+  `journalctl --user -u halo`.
 - **Some fans stay dark.** OpenRGB has to know how many LEDs sit on each
   header. Headers it reports as having none get `leds` from the config,
   120 unless you change it, which covers most fan chains since every LED
   shows the same color. If you've sized a header in
-  the OpenRGB app, fanlight keeps your size; make it big enough for every fan
+  the OpenRGB app, halo keeps your size; make it big enough for every fan
   on that header.
 - **The fans go dark after sleep.** Suspend and hibernate reset the lighting
-  controller, and OpenRGB doesn't notice, so its colors go nowhere. fanlight
-  watches for the wake and restarts `fanlight-openrgb` to bring the lights
+  controller, and OpenRGB doesn't notice, so its colors go nowhere. halo
+  watches for the wake and restarts `halo-openrgb` to bring the lights
   back; it takes a few seconds. If you point `openrgb` in the config at
   another server, restart that server after waking instead.
 - **Nothing lights at all.** Run `cargo run --example probe` to list what
-  OpenRGB can see and which devices fanlight would drive, then
+  OpenRGB can see and which devices halo would drive, then
   `cargo run --release --example lighttest` to show blue, red, a fade, and
   off.
 
@@ -168,13 +168,13 @@ panel shows the same message under the slider.
 
 ```
  bar panel (QML) ──┐
-                   ├── Unix socket ── fanlight daemon ── TCP ── OpenRGB server ── USB/I2C ── fans
- fanlight CLI ─────┘   $XDG_RUNTIME_DIR/fanlight.sock      127.0.0.1:6742
+                   ├── Unix socket ── halo daemon ── TCP ── OpenRGB server ── USB/I2C ── fans
+ halo CLI ─────┘   $XDG_RUNTIME_DIR/halo.sock      127.0.0.1:6742
 ```
 
-- **`fanlight-openrgb.service`** runs OpenRGB's server with no window. It
+- **`halo-openrgb.service`** runs OpenRGB's server with no window. It
   holds the devices; its udev rules give your user access.
-- **`fanlight.service`** runs `fanlight daemon`. It reads the palette from
+- **`halo.service`** runs `halo daemon`. It reads the palette from
   `~/.local/state/omarchy/current/theme/colors.toml` each second and asks
   Hyprland for the border color, works out the color for this instant, and
   sends it to OpenRGB in Direct mode, the mode meant for software that
@@ -194,7 +194,7 @@ panel shows the same message under the slider.
 | `src/protocol.rs` | The JSON messages on the socket |
 | `src/settings.rs` | The saved choices: power, mode, color, fade time |
 | `src/config.rs` | The TOML config: vivid, LEDs, the OpenRGB address |
-| `src/paths.rs` | Where fanlight keeps things: the config, state and runtime folders |
+| `src/paths.rs` | Where halo keeps things: the config, state and runtime folders |
 | `src/theme.rs` | Reading the theme's colors and Hyprland's border |
 | `src/color.rs` | Color math: blending and the vivid adjustment |
 | `src/cli.rs` | The CLI |

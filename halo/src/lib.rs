@@ -1,4 +1,4 @@
-//! fanlight fades fan lights through the Omarchy theme's colors.
+//! halo fades fan lights through the Omarchy theme's colors.
 
 pub mod cli;
 pub mod color;

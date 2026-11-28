@@ -1,7 +1,7 @@
 //! A small client for OpenRGB's SDK server, the network protocol its own
 //! tools use: https://gitlab.com/CalcProgrammer1/OpenRGB/-/wikis/OpenRGB-SDK-Documentation
 //!
-//! Only what fanlight needs is here: list the controllers, size empty zones,
+//! Only what halo needs is here: list the controllers, size empty zones,
 //! switch to direct control, and send one color to every LED.
 
 use crate::color::Rgb;
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_ADDR: &str = "127.0.0.1:6742";
 
-/// Version 1 adds the vendor string and nothing fanlight needs beyond it.
+/// Version 1 adds the vendor string and nothing halo needs beyond it.
 /// Asking for it keeps the controller layout simple on any newer server.
 const CLIENT_VERSION: u32 = 1;
 
@@ -57,7 +57,7 @@ impl Controller {
     }
 }
 
-/// A controller fanlight drives, and how many LEDs it was sized to.
+/// A controller halo drives, and how many LEDs it was sized to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target {
     pub index: u32,
@@ -93,7 +93,7 @@ impl Client {
         let reply = client.reply(REQUEST_PROTOCOL_VERSION)?;
         let server = Reader::new(&reply).u32()?;
         client.version = server.min(CLIENT_VERSION);
-        client.send(0, SET_CLIENT_NAME, b"fanlight\0")?;
+        client.send(0, SET_CLIENT_NAME, b"halo\0")?;
         Ok(client)
     }
 
@@ -155,7 +155,7 @@ impl Client {
     }
 
     /// Reads whatever the server sent unasked, without waiting, so notices
-    /// don't pile up while fanlight only writes. Returns whether the device
+    /// don't pile up while halo only writes. Returns whether the device
     /// list changed.
     pub fn poll(&mut self) -> io::Result<bool> {
         self.stream.set_nonblocking(true)?;

@@ -57,7 +57,7 @@ Log out and back in (or restart) after the first install, so your session
 and the service pick up the `airflow` group. On other boards, airflow reads
 the sensor drivers Linux already has, and doesn't set fan speeds.
 
-The first install puts the widget beside fanlight's, or after the tray. Move
+The first install puts the widget beside halo's, or after the tray. Move
 it with `omarchy bar move airflow.panel --after <widget>` (or `--section`,
 `--index`), and later installs leave it where you put it.
 

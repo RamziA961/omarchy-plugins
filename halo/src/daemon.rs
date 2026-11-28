@@ -1,4 +1,4 @@
-//! The long-running side of fanlight: draws frames to OpenRGB and answers
+//! The long-running side of halo: draws frames to OpenRGB and answers
 //! the bar panel and the CLI over a Unix socket. What goes over the socket
 //! is described in `protocol`.
 
@@ -31,14 +31,14 @@ const RECONNECT: Duration = Duration::from_secs(2);
 /// Well above a loop's longest stall, well below any real sleep.
 const SLEPT: f64 = 5.0;
 /// The service `bin/install` sets up to run OpenRGB's server.
-const OPENRGB_SERVICE: &str = "fanlight-openrgb.service";
+const OPENRGB_SERVICE: &str = "halo-openrgb.service";
 /// Often enough for the bar icon to follow the fade with its own easing.
 const COLOR_PUSH: Duration = Duration::from_millis(200);
 /// Longer than any command; a client sending more is dropped.
 const MAX_LINE: u64 = 256;
 
 pub fn socket_path() -> PathBuf {
-    paths::runtime_file("fanlight.sock")
+    paths::runtime_file("halo.sock")
 }
 
 enum Event {
@@ -55,7 +55,7 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
         if UnixStream::connect(path).is_ok() {
             return Err(io::Error::new(
                 ErrorKind::AddrInUse,
-                "fanlight is already running",
+                "halo is already running",
             ));
         }
         std::fs::remove_file(path)?;
@@ -168,15 +168,15 @@ impl Hardware {
     /// Suspend or hibernate resets the lighting controllers, but OpenRGB
     /// keeps writing to the ones it opened before, without an error, and
     /// the fans stay dark. Restarting its server makes it find them again.
-    /// A server fanlight didn't start is left alone; it's only reconnected.
+    /// A server halo didn't start is left alone; it's only reconnected.
     fn woke(&mut self, own_server: bool) {
-        eprintln!("fanlight: woke from sleep; reconnecting to OpenRGB");
+        eprintln!("halo: woke from sleep; reconnecting to OpenRGB");
         if own_server {
             let restarted = std::process::Command::new("systemctl")
                 .args(["--user", "--no-block", "restart", OPENRGB_SERVICE])
                 .status();
             if !matches!(restarted, Ok(s) if s.success()) {
-                eprintln!("fanlight: couldn't restart {OPENRGB_SERVICE}");
+                eprintln!("halo: couldn't restart {OPENRGB_SERVICE}");
             }
         }
         self.client = None;
@@ -190,17 +190,17 @@ impl Hardware {
         self.targets.clear();
         self.retry_at = Instant::now() + RECONNECT;
         self.problem = match e.kind() {
-            // Only fanlight's own server is one its service can start.
+            // Only halo's own server is one its service can start.
             ErrorKind::ConnectionRefused | ErrorKind::NotFound
                 if self.addr == openrgb::DEFAULT_ADDR =>
             {
                 format!(
-                    "Can't reach OpenRGB's server at {}. Start it with: systemctl --user start fanlight-openrgb",
+                    "Can't reach OpenRGB's server at {}. Start it with: systemctl --user start halo-openrgb",
                     self.addr
                 )
             }
             ErrorKind::ConnectionRefused | ErrorKind::NotFound => format!(
-                "Can't reach OpenRGB's server at {}, set as `openrgb` in ~/.config/fanlight/fanlight.toml",
+                "Can't reach OpenRGB's server at {}, set as `openrgb` in ~/.config/halo/halo.toml",
                 self.addr
             ),
             _ => format!("Lost OpenRGB: {e}"),
@@ -381,7 +381,7 @@ pub fn run() -> io::Result<()> {
     let mut pushed_color = current;
     let mut color_at = Instant::now();
     let mut sleep = SleepWatch::new();
-    eprintln!("fanlight: listening on {}", socket.display());
+    eprintln!("halo: listening on {}", socket.display());
 
     loop {
         let mut dirty = false;
@@ -391,7 +391,7 @@ pub fn run() -> io::Result<()> {
         }
         dirty |= hw.ensure();
         if dirty && !hw.problem.is_empty() {
-            eprintln!("fanlight: {}", hw.problem);
+            eprintln!("halo: {}", hw.problem);
         }
 
         // Wait for a command, but never longer than the next frame needs.
@@ -403,7 +403,7 @@ pub fn run() -> io::Result<()> {
                     _ => Command::parse(&line).map(|cmd| {
                         if engine.apply(cmd, &watch.theme, now()) {
                             if let Err(e) = settings::save(&settings_path, &engine.settings) {
-                                eprintln!("fanlight: couldn't save settings: {e}");
+                                eprintln!("halo: couldn't save settings: {e}");
                             }
                             dirty = true;
                         }
@@ -437,7 +437,7 @@ pub fn run() -> io::Result<()> {
                 // headers afresh.
                 if (&fresh.openrgb, fresh.leds) != (&config.openrgb, config.leds) {
                     eprintln!(
-                        "fanlight: config changed; reconnecting to OpenRGB at {}",
+                        "halo: config changed; reconnecting to OpenRGB at {}",
                         fresh.openrgb
                     );
                     hw = Hardware::new(fresh.openrgb.clone(), fresh.leds);
@@ -480,7 +480,7 @@ fn next_event(events: &Receiver<Event>, wait: Duration) -> Option<Event> {
         Ok(e) => Some(e),
         Err(RecvTimeoutError::Timeout) => None,
         // The accept thread holds a sender for as long as the socket lives.
-        Err(RecvTimeoutError::Disconnected) => panic!("fanlight: socket listener stopped"),
+        Err(RecvTimeoutError::Disconnected) => panic!("halo: socket listener stopped"),
     }
 }
 

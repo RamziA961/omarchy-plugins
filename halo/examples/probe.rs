@@ -1,7 +1,7 @@
 // Lists what OpenRGB's server reports, without changing anything. It
-// connects to the server in fanlight's config, as the service does.
-use fanlight::config;
-use fanlight::openrgb::Client;
+// connects to the server in halo's config, as the service does.
+use halo::config;
+use halo::openrgb::Client;
 
 fn main() -> std::io::Result<()> {
     let config = config::load(&config::path());

@@ -1,5 +1,5 @@
 {
-  "title": "Fan lights",
+  "title": "Halo",
   "status.cycling": "Cycling",
   "status.holding": "Holding %1",
   "status.off": "Off",
@@ -19,6 +19,6 @@
     "one": "%1 second per color",
     "other": "%1 seconds per color"
   },
-  "service.down": "The fanlight service isn't running. Start it with: systemctl --user start fanlight",
-  "bar.tooltip": "Fan lights: %1"
+  "service.down": "The halo service isn't running. Start it with: systemctl --user start halo",
+  "bar.tooltip": "Halo: %1"
 }

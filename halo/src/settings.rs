@@ -6,12 +6,12 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const HEADER: &str = "\
-# fanlight settings. The panel and `fanlight` commands rewrite this file;
+# halo settings. The panel and `halo` commands rewrite this file;
 # hand edits are fine while the service is stopped.
 ";
 
 pub fn path() -> PathBuf {
-    paths::state_home().join("fanlight/settings.toml")
+    paths::state_home().join("halo/settings.toml")
 }
 
 /// Reads saved settings. A missing file gives the defaults. A file that
@@ -20,7 +20,7 @@ pub fn path() -> PathBuf {
 pub fn load(path: &Path) -> Settings {
     match std::fs::read_to_string(path) {
         Ok(text) => parse(&text).unwrap_or_else(|e| {
-            eprintln!("fanlight: ignoring {}: {e}", path.display());
+            eprintln!("halo: ignoring {}: {e}", path.display());
             Settings::default()
         }),
         Err(_) => Settings::default(),
@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn saves_atomically_and_loads_back() {
-        let dir = std::env::temp_dir().join(format!("fanlight-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("halo-test-{}", std::process::id()));
         let path = dir.join("nested/settings.toml");
         let s = Settings {
             color: "green".into(),
