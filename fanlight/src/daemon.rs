@@ -148,19 +148,25 @@ impl Hardware {
         let before = (self.problem.clone(), self.targets.clone());
         match Client::connect(&self.addr).and_then(|mut c| c.prepare(ZONE_LEDS).map(|t| (c, t))) {
             Ok((client, targets)) => {
-                self.problem = if targets.is_empty() {
-                    "OpenRGB found no fan lights: no motherboard header, cooler or LED strip."
-                        .into()
-                } else {
-                    String::new()
-                };
                 self.client = Some(client);
-                self.targets = targets;
-                self.sent = None;
+                self.use_targets(targets);
             }
             Err(e) => self.fail(&e),
         }
         (self.problem.clone(), self.targets.clone()) != before
+    }
+
+    /// OpenRGB starts listening before it has finished finding devices, so
+    /// an early connection can see none; it announces them when it's done,
+    /// and the rescan lands here too.
+    fn use_targets(&mut self, targets: Vec<Target>) {
+        self.problem = if targets.is_empty() {
+            "OpenRGB found no fan lights: no motherboard header, cooler or LED strip.".into()
+        } else {
+            String::new()
+        };
+        self.targets = targets;
+        self.sent = None;
     }
 
     fn fail(&mut self, e: &io::Error) {
@@ -182,12 +188,29 @@ impl Hardware {
         let Some(client) = self.client.as_mut() else {
             return false;
         };
-        let result = (|| {
-            if client.poll()? {
-                // A device came or went; size and pick targets afresh.
-                self.targets = client.prepare(ZONE_LEDS)?;
-                self.sent = None;
+        // A device came or went; size and pick targets afresh.
+        let rescanned = match client.poll() {
+            Ok(true) => Some(client.prepare(ZONE_LEDS)),
+            Ok(false) => None,
+            Err(e) => Some(Err(e)),
+        };
+        let mut changed = false;
+        match rescanned {
+            Some(Ok(targets)) => {
+                let before = (self.problem.clone(), self.targets.clone());
+                self.use_targets(targets);
+                changed = (self.problem.clone(), self.targets.clone()) != before;
             }
+            Some(Err(e)) => {
+                self.fail(&e);
+                return true;
+            }
+            None => {}
+        }
+        let Some(client) = self.client.as_mut() else {
+            return changed;
+        };
+        let result = (|| {
             if self.sent != Some(color) {
                 for t in &self.targets {
                     client.update_leds(t.index, color, t.leds)?;
@@ -197,7 +220,7 @@ impl Hardware {
             Ok::<(), io::Error>(())
         })();
         match result {
-            Ok(()) => false,
+            Ok(()) => changed,
             Err(e) => {
                 self.fail(&e);
                 true
