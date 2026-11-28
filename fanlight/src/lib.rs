@@ -5,6 +5,7 @@ pub mod color;
 pub mod daemon;
 pub mod engine;
 pub mod openrgb;
+pub mod paths;
 pub mod protocol;
 pub mod settings;
 pub mod theme;

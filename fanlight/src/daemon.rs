@@ -5,6 +5,7 @@
 use crate::color::Rgb;
 use crate::engine::{Command, Engine};
 use crate::openrgb::{self, Client, Target};
+use crate::paths;
 use crate::protocol::{Message, State, Swatch};
 use crate::settings;
 use crate::theme::{self, Theme};
@@ -38,19 +39,7 @@ pub const ZONE_LEDS: u32 = 120;
 const MAX_LINE: u64 = 256;
 
 pub fn socket_path() -> PathBuf {
-    match std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-        Some(dir) => Path::new(&dir).join("fanlight.sock"),
-        None => std::env::temp_dir().join(format!("fanlight-{}.sock", home_owner_uid())),
-    }
-}
-
-/// The real uid would need libc; the owner of $HOME is the same person and
-/// needs only std.
-fn home_owner_uid() -> u32 {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(std::env::var_os("HOME").unwrap_or_default())
-        .map(|m| m.uid())
-        .unwrap_or(0)
+    paths::runtime_file("fanlight.sock")
 }
 
 enum Event {

@@ -178,8 +178,9 @@ cargo clippy --all-targets
 bin/install         # then try it in the bar
 ```
 
-Saving a file in `~/.config/omarchy/plugins/fanlight/` reloads the panel at
-once, which is handy for trying QML changes before copying them back here.
+After changing the panel, run `bin/install` and then `omarchy-restart-shell`:
+the shell notices the installed files change, but a running panel keeps its
+old code until the shell restarts.
 
 Translations go in `plugin/i18n/<code>.json`, one per Omarchy language code,
 with the same keys as `en.json`. A missing string falls back to English.

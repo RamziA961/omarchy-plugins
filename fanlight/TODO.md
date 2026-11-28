@@ -67,11 +67,11 @@ tests keep it in step with the code. Do the same here.
 
 Once the items above are done, read the whole of fanlight again for:
 
-- [ ] Code nothing uses, and comments that no longer match the code
-- [ ] Parsing done by hand where serde and the `toml` crate would do,
+- [x] Code nothing uses, and comments that no longer match the code
+- [x] Parsing done by hand where serde and the `toml` crate would do,
       such as `theme.rs` reading the theme's `colors.toml` line by line
-- [ ] Logic written twice that could live in one place
-- [ ] README claims that are no longer true, such as saving a file in
+- [x] Logic written twice that could live in one place
+- [x] README claims that are no longer true, such as saving a file in
       the installed plugin folder reloading the panel at once: airflow's
       panel kept its old code until the shell was restarted
-- [ ] `cargo clippy --all-targets` clean, and every test passing
+- [x] `cargo clippy --all-targets` clean, and every test passing

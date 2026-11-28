@@ -2,6 +2,8 @@
 //! for the selected tile from Hyprland's active window border.
 
 use crate::color::Rgb;
+use crate::paths;
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -37,9 +39,10 @@ impl Theme {
     }
 }
 
+/// Omarchy's shell reads the theme from `~/.local/state`, whatever
+/// `$XDG_STATE_HOME` says, so fanlight does too.
 pub fn colors_path() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    Path::new(&home).join(".local/state/omarchy/current/theme/colors.toml")
+    paths::home().join(".local/state/omarchy/current/theme/colors.toml")
 }
 
 /// Reads the theme fresh each time. A theme switch replaces the files and
@@ -55,18 +58,12 @@ pub fn load(colors: &Path) -> Theme {
     }
 }
 
-/// Picks the palette keys and the accent out of colors.toml. Only flat
-/// `key = "#rrggbb"` lines matter, so a full TOML parser isn't needed.
+/// Picks the palette keys and the accent out of colors.toml. A key that's
+/// missing or isn't a color, or a file that isn't valid TOML, takes Tokyo
+/// Night's color for it.
 pub fn parse_colors(text: &str) -> (Vec<(String, Rgb)>, Rgb) {
-    let lookup = |key: &str| {
-        text.lines().find_map(|line| {
-            let (k, v) = line.split_once('=')?;
-            if k.trim() != key {
-                return None;
-            }
-            Rgb::parse(v.trim().trim_matches('"').trim_matches('\''))
-        })
-    };
+    let table: toml::Table = toml::from_str(text).unwrap_or_default();
+    let lookup = |key: &str| table.get(key)?.as_str().and_then(Rgb::parse);
     let palette = NAMES
         .iter()
         .zip(FALLBACK)
@@ -94,14 +91,15 @@ pub fn hyprland_border() -> Option<Rgb> {
     parse_border(&String::from_utf8_lossy(&out.stdout))
 }
 
+/// `hyprctl getoption general:col.active_border -j` answers
+/// `{"option": ..., "gradient": "ff7aa2f7 ee00ff99 45deg", "set": true}`.
 pub fn parse_border(json: &str) -> Option<Rgb> {
-    let at = json.find("\"gradient\"")?;
-    let rest = &json[at + "\"gradient\"".len()..];
-    let start = rest.find('"')? + 1;
-    let value = &rest[start..];
-    let end = value.find('"')?;
-    let first = value[..end].split_whitespace().next()?;
-    Rgb::parse(first)
+    #[derive(Deserialize)]
+    struct BorderOption {
+        gradient: String,
+    }
+    let option: BorderOption = serde_json::from_str(json).ok()?;
+    Rgb::parse(option.gradient.split_whitespace().next()?)
 }
 
 #[cfg(test)]
@@ -119,9 +117,24 @@ mod tests {
     }
 
     #[test]
+    fn single_quotes_odd_values_and_broken_files() {
+        let (palette, _) = parse_colors("red = '#ff0000'\norange = 3\nyellow = \"#zzz\"\n");
+        assert_eq!(palette[0].1, Rgb::new(255, 0, 0), "TOML's single quotes");
+        assert_eq!(palette[1].1.hex(), "#eb927b", "not a string: the fallback");
+        assert_eq!(palette[2].1.hex(), "#e0af68", "not a color: the fallback");
+        let (palette, accent) = parse_colors("red = [\"#ff0000\"");
+        assert_eq!(palette[0].1.hex(), "#f7768e", "broken file: every fallback");
+        assert_eq!(accent.hex(), "#7aa2f7");
+    }
+
+    #[test]
     fn reads_first_color_of_hyprland_border() {
         let json = r#"{"option": "general:col.active_border", "gradient": "ff7aa2f7 ee00ff99 45deg", "set": true }"#;
         assert_eq!(parse_border(json), Some(Rgb::new(0x7a, 0xa2, 0xf7)));
         assert_eq!(parse_border("{}"), None);
+        // A reply in another order, or with a single color, reads the same.
+        let json = r#"{"set": true, "gradient": "ff7aa2f7 0deg", "option": "x"}"#;
+        assert_eq!(parse_border(json), Some(Rgb::new(0x7a, 0xa2, 0xf7)));
+        assert_eq!(parse_border("not json"), None);
     }
 }

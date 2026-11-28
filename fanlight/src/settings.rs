@@ -1,6 +1,7 @@
 //! Keeps the user's choice across logins in a small TOML file.
 
 use crate::engine::Settings;
+use crate::paths;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -10,13 +11,7 @@ const HEADER: &str = "\
 ";
 
 pub fn path() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
-        });
-    base.join("fanlight/settings.toml")
+    paths::state_home().join("fanlight/settings.toml")
 }
 
 /// Reads saved settings. A missing file gives the defaults. A file that
