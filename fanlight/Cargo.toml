@@ -1,0 +1,18 @@
+[package]
+name = "fanlight"
+version = "0.1.0"
+edition = "2024"
+description = "Fade your fan lights through the Omarchy theme's colors"
+license = "MIT"
+
+# serde for the JSON the bar panel and CLI read and the TOML settings file.
+# The OpenRGB protocol is binary and small, so it stays hand-written.
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.2.3"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
