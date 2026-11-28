@@ -120,7 +120,7 @@ pub fn serve(listener: UnixListener, sources: &Sources, tick: Duration) -> io::R
 
 fn state_line(sources: &Sources, config: &Config) -> String {
     let state = State::new(
-        hwmon::read_all(&sources.hwmon),
+        &hwmon::read_all(&sources.hwmon),
         config,
         theme::load(&sources.theme),
     );
@@ -186,15 +186,18 @@ mod tests {
         };
 
         let first = next();
-        assert_eq!(first.chips[0].main_temp(), Some(40.0));
+        assert_eq!(first.cpu, Some(40.0));
         assert_eq!((first.warm, first.hot), (60.0, config::DEFAULT_HOT));
         assert_eq!(first.theme.red, "#ff0000");
         let again = next();
-        assert_eq!(again.chips, first.chips, "unchanged readings still arrive");
+        assert_eq!(
+            again.groups, first.groups,
+            "unchanged readings still arrive"
+        );
         assert!(again.read_at >= first.read_at);
 
         std::fs::write(chip.join("temp1_input"), "71500\n").unwrap();
-        assert_eq!(next().chips[0].main_temp(), Some(71.5));
+        assert_eq!(next().cpu, Some(71.5));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -36,16 +36,6 @@ impl Kind {
             _ => None,
         }
     }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Kind::Cpu => "CPU",
-            Kind::Gpu => "GPU",
-            Kind::Board => "Motherboard",
-            Kind::Memory => "Memory",
-            Kind::Drive => "Drive",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

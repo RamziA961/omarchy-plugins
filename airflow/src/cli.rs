@@ -3,7 +3,8 @@
 
 use crate::config;
 use crate::daemon;
-use crate::hwmon::{self, Chip, Kind};
+use crate::groups::Group;
+use crate::hwmon;
 use crate::protocol::{self, Message, State};
 use crate::theme;
 use clap::{Parser, Subcommand};
@@ -62,11 +63,11 @@ pub fn run() -> ExitCode {
             serde_json::to_string_pretty(&state).expect("state serializes")
         );
     } else if full {
-        print!("{}", table(&state.chips));
+        print!("{}", table(&state.groups));
     } else {
-        println!("{}", summary(&state.chips));
+        println!("{}", summary(&state));
     }
-    if state.chips.is_empty() {
+    if state.groups.is_empty() {
         eprintln!("airflow: no sensors found under {}", hwmon::ROOT);
         return ExitCode::FAILURE;
     }
@@ -80,7 +81,7 @@ pub fn run() -> ExitCode {
 fn current_state() -> State {
     from_daemon().unwrap_or_else(|| {
         State::new(
-            hwmon::read_all(Path::new(hwmon::ROOT)),
+            &hwmon::read_all(Path::new(hwmon::ROOT)),
             &config::load(&config::path()),
             theme::load(&theme::path()),
         )
@@ -104,18 +105,23 @@ fn from_daemon() -> Option<State> {
     Some(state)
 }
 
-/// `CPU 32°C · GPU 41°C · 3 fans, 585–630 RPM`
-fn summary(chips: &[Chip]) -> String {
+/// `Cool · CPU 42°C · GPU 26°C · 3 fans, 651–854 RPM`
+fn summary(state: &State) -> String {
     let mut parts = Vec::new();
-    for kind in [Kind::Cpu, Kind::Gpu] {
-        if let Some(t) = hwmon::main_temp(chips, kind) {
-            parts.push(format!("{} {:.0}°C", kind.title(), t));
+    if let Some(feel) = state.feel {
+        parts.push(feel.word().to_string());
+    }
+    for (name, t) in [("CPU", state.cpu), ("GPU", state.gpu)] {
+        if let Some(t) = t {
+            parts.push(format!("{name} {t:.0}°C"));
         }
     }
-    let rpms: Vec<u32> = chips
+    // Spinning fans only: an idle graphics card fan isn't one to count.
+    let rpms: Vec<u32> = state
+        .groups
         .iter()
-        .filter(|c| c.kind == Kind::Board)
-        .flat_map(|c| c.fans.iter().map(|f| f.rpm))
+        .flat_map(|g| g.fans.iter().map(|f| f.rpm))
+        .filter(|rpm| *rpm > 0)
         .collect();
     match (rpms.iter().min(), rpms.iter().max()) {
         (Some(lo), Some(hi)) if lo == hi => parts.push(format!("{} fans, {lo} RPM", rpms.len())),
@@ -125,26 +131,30 @@ fn summary(chips: &[Chip]) -> String {
     parts.join(" · ")
 }
 
-fn table(chips: &[Chip]) -> String {
-    let width = chips
+fn table(groups: &[Group]) -> String {
+    let width = groups
         .iter()
-        .flat_map(|c| {
-            c.temps
+        .flat_map(|g| {
+            g.temps
                 .iter()
                 .map(|t| &t.label)
-                .chain(c.fans.iter().map(|f| &f.label))
+                .chain(g.fans.iter().map(|f| &f.label))
         })
         .map(|l| l.chars().count())
         .max()
         .unwrap_or(0);
     let mut out = String::new();
-    for chip in chips {
-        out += &format!("{} ({})\n", chip.kind.title(), chip.driver);
-        for t in &chip.temps {
+    for group in groups {
+        out += &format!("{}\n", group.part.title());
+        for t in &group.temps {
             out += &format!("  {:width$}  {:>6.1}°C\n", t.label, t.celsius);
         }
-        for f in &chip.fans {
-            out += &format!("  {:width$}  {:>5} RPM\n", f.label, f.rpm);
+        for f in &group.fans {
+            if f.rpm == 0 {
+                out += &format!("  {:width$}  {:>9}\n", f.label, "Idle");
+            } else {
+                out += &format!("  {:width$}  {:>5} RPM\n", f.label, f.rpm);
+            }
         }
     }
     out
@@ -153,7 +163,9 @@ fn table(chips: &[Chip]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hwmon::{Fan, Temp};
+    use crate::config::Config;
+    use crate::hwmon::{Chip, Fan, Kind, Temp};
+    use crate::theme::Theme;
 
     fn chip(kind: Kind, temps: &[(&str, f64)], fans: &[u32]) -> Chip {
         Chip {
@@ -178,21 +190,39 @@ mod tests {
         }
     }
 
+    fn state(chips: &[Chip]) -> State {
+        State::new(chips, &Config::default(), Theme::default())
+    }
+
     #[test]
-    fn summary_names_cpu_gpu_and_the_fan_range() {
-        let chips = [
-            chip(Kind::Cpu, &[("Tctl", 32.4)], &[]),
-            chip(Kind::Gpu, &[("Edge", 41.0), ("Hotspot", 45.0)], &[0]),
-            chip(Kind::Board, &[("CPU", 32.0)], &[617, 585, 630]),
-        ];
-        assert_eq!(summary(&chips), "CPU 32°C · GPU 41°C · 3 fans, 585–630 RPM");
+    fn summary_names_the_feel_cpu_gpu_and_spinning_fans() {
+        let s = state(&[
+            chip(Kind::Cpu, &[("Tctl", 42.4)], &[]),
+            chip(Kind::Gpu, &[("Edge", 26.0), ("Hotspot", 28.0)], &[0]),
+            chip(Kind::Board, &[("CPU", 42.0)], &[651, 804, 854]),
+        ]);
+        assert_eq!(
+            summary(&s),
+            "Cool · CPU 42°C · GPU 26°C · 3 fans, 651–854 RPM"
+        );
     }
 
     #[test]
     fn summary_leaves_out_what_isnt_there() {
         assert_eq!(
-            summary(&[chip(Kind::Cpu, &[("Tctl", 50.0)], &[])]),
-            "CPU 50°C"
+            summary(&state(&[chip(Kind::Cpu, &[("Tctl", 70.0)], &[])])),
+            "Toasty · CPU 70°C"
+        );
+        assert_eq!(summary(&state(&[])), "");
+    }
+
+    #[test]
+    fn an_idle_fan_reads_idle() {
+        let s = state(&[chip(Kind::Gpu, &[("Edge", 26.0)], &[0])]);
+        assert!(
+            table(&s.groups).contains("GPU fan       Idle"),
+            "{}",
+            table(&s.groups)
         );
     }
 }
