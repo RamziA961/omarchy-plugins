@@ -9,4 +9,5 @@ pub mod feel;
 pub mod groups;
 pub mod hwmon;
 pub mod protocol;
+pub mod settings;
 pub mod theme;

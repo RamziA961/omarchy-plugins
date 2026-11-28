@@ -70,6 +70,7 @@ mod tests {
         let c = Config {
             warm: 50.0,
             hot: 70.0,
+            ..Config::default()
         };
         assert_eq!(
             Feel::of(42.0, &c),

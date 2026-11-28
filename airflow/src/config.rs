@@ -21,6 +21,7 @@ pub struct Config {
     pub warm: f64,
     #[serde(deserialize_with = "whole_or_fraction")]
     pub hot: f64,
+    pub control: Control,
 }
 
 impl Default for Config {
@@ -28,19 +29,73 @@ impl Default for Config {
         Config {
             warm: DEFAULT_WARM,
             hot: DEFAULT_HOT,
+            control: Control::default(),
+        }
+    }
+}
+
+/// What airflow does with the fans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mode {
+    /// Only reads them; the BIOS runs every fan.
+    Off,
+    /// Works out the speeds it would set and logs them, and sets nothing.
+    DryRun,
+    /// Sets the speeds of the fans in `fans`.
+    On,
+}
+
+/// The `[control]` table. Its defaults drive nothing: no fan is listed and
+/// the mode is off, so a missing or broken config always leaves the fans
+/// to the BIOS.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Control {
+    pub mode: Mode,
+    /// The fans airflow may drive, by the names `airflow sensors` shows or
+    /// the fan chip's own.
+    pub fans: Vec<String>,
+    /// The slowest airflow ever runs them, in percent.
+    #[serde(deserialize_with = "whole_or_fraction")]
+    pub min: f64,
+}
+
+pub const DEFAULT_MIN: f64 = 25.0;
+/// A chip has 8 headers at most; more names than that is a broken list.
+const MAX_FANS: usize = 8;
+
+impl Default for Control {
+    fn default() -> Self {
+        Control {
+            mode: Mode::Off,
+            fans: Vec::new(),
+            min: DEFAULT_MIN,
         }
     }
 }
 
 impl Config {
-    /// Puts back the defaults when the two don't make sense together:
-    /// out of range, or yellow at or above red.
+    /// Puts back the defaults for values that don't make sense: the
+    /// thresholds out of range or yellow at or above red, a minimum outside
+    /// 0–100%, or more fans than a chip has.
     pub fn sanitized(self) -> Config {
-        if SANE.contains(&self.warm) && SANE.contains(&self.hot) && self.warm < self.hot {
-            self
+        let d = Config::default();
+        let sane_heat =
+            SANE.contains(&self.warm) && SANE.contains(&self.hot) && self.warm < self.hot;
+        let (warm, hot) = if sane_heat {
+            (self.warm, self.hot)
         } else {
-            Config::default()
+            (d.warm, d.hot)
+        };
+        let mut control = self.control;
+        if !(0.0..=100.0).contains(&control.min) {
+            control.min = DEFAULT_MIN;
         }
+        if control.fans.len() > MAX_FANS {
+            control = Control::default();
+        }
+        Config { warm, hot, control }
     }
 }
 
@@ -110,17 +165,70 @@ mod tests {
         );
     }
 
+    /// Every key in `want`, tables' keys included, is in `got` and the
+    /// other way round.
+    fn same_keys(got: &toml::Table, want: &toml::Table, at: &str) {
+        for key in want.keys() {
+            assert!(got.contains_key(key), "airflow.toml is missing `{at}{key}`");
+        }
+        for (key, value) in got {
+            let Some(other) = want.get(key) else {
+                panic!("airflow.toml has unknown `{at}{key}`");
+            };
+            if let (Some(a), Some(b)) = (value.as_table(), other.as_table()) {
+                same_keys(a, b, &format!("{at}{key}."));
+            }
+        }
+    }
+
     #[test]
     fn the_template_sets_every_setting() {
         let table: toml::Table = toml::from_str(TEMPLATE).unwrap();
         let written = toml::to_string(&Config::default()).unwrap();
         let every: toml::Table = toml::from_str(&written).unwrap();
-        for key in every.keys() {
-            assert!(table.contains_key(key), "airflow.toml is missing `{key}`");
-        }
-        for key in table.keys() {
-            assert!(every.contains_key(key), "airflow.toml has unknown `{key}`");
-        }
+        same_keys(&table, &every, "");
+    }
+
+    #[test]
+    fn control_is_off_and_drives_nothing_by_default() {
+        let c = Config::default().control;
+        assert_eq!(c.mode, Mode::Off);
+        assert!(c.fans.is_empty());
+        // So a broken config hands the fans to the BIOS, never the reverse.
+        let broken = from_text(Some("[control]\nmode = \"onn\""), Path::new("airflow.toml"));
+        assert_eq!(broken.control.mode, Mode::Off);
+    }
+
+    #[test]
+    fn reads_the_control_table() {
+        let c =
+            parse("[control]\nmode = \"dry-run\"\nfans = [\"System fan 2\"]\nmin = 30").unwrap();
+        assert_eq!(c.control.mode, Mode::DryRun);
+        assert_eq!(c.control.fans, ["System fan 2"]);
+        assert_eq!(c.control.min, 30.0);
+        assert!(
+            parse("[control]\nspeed = 3").is_err(),
+            "unknown keys inside it too"
+        );
+    }
+
+    #[test]
+    fn a_bad_minimum_or_list_is_reset_without_touching_the_rest() {
+        let c = parse("warm = 60\n[control]\nmode = \"on\"\nmin = 150").unwrap();
+        assert_eq!(
+            (c.warm, c.control.mode, c.control.min),
+            (60.0, Mode::On, DEFAULT_MIN)
+        );
+        let many: Vec<String> = (0..9).map(|i| format!("\"Fan {i}\"")).collect();
+        let c = parse(&format!(
+            "[control]\nmode = \"on\"\nfans = [{}]",
+            many.join(",")
+        ))
+        .unwrap();
+        assert_eq!(c.control, Control::default());
+        // And bad thresholds don't turn control off.
+        let c = parse("warm = 90\nhot = 80\n[control]\nmode = \"on\"").unwrap();
+        assert_eq!((c.warm, c.control.mode), (DEFAULT_WARM, Mode::On));
     }
 
     #[test]
@@ -136,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn nonsense_falls_back_to_the_defaults() {
+    fn nonsense_thresholds_fall_back_to_the_defaults() {
         assert_eq!(parse("warm = 90\nhot = 80").unwrap(), Config::default());
         assert_eq!(parse("hot = 500").unwrap(), Config::default());
         assert_eq!(parse("warm = nan").unwrap(), Config::default());

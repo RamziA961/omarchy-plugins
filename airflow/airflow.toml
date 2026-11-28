@@ -5,3 +5,18 @@
 # yellow, then red. Yellow has to be below red.
 warm = 65
 hot = 85
+
+[control]
+# What airflow does with your fans:
+#   "off"      only reads them; the BIOS runs every fan.
+#   "dry-run"  works out the speeds it would set and logs them, but sets
+#              nothing. Watch it with: journalctl --user -fu airflow
+#   "on"       sets the speeds of the fans listed below. The profile
+#              (Quiet, Balanced, ...) is picked in the panel or with
+#              `airflow profile`, and starts on BIOS.
+mode = "off"
+# The fans airflow may drive, by the names `airflow sensors` shows, such
+# as ["System fan 2", "System fan 3"]. Every other fan stays on the BIOS.
+fans = []
+# The slowest airflow ever runs them, in percent.
+min = 25
