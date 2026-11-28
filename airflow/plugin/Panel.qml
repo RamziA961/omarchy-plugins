@@ -154,7 +154,8 @@ Panel {
     }
   }
 
-  // Fan glyph, title, and a word for the warmth with the CPU and GPU.
+  // Wind glyph, title, and a word for the warmth with the CPU and GPU.
+  // Not fanlight's fan, so the two panels are easy to tell apart.
   component Hero: Item {
     implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight)
 
@@ -163,7 +164,7 @@ Panel {
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: "󰈐"
+      text: "󰖝"
       color: root.hasCpu ? root.heat(flow.cpu, root.foreground) : root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.display
