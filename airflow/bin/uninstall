@@ -2,12 +2,14 @@
 # Removes what bin/install put in place: the CLI, service and panel, and
 # on MSI boards the driver, its boot and option files, the udev rule and
 # the airflow group. Every fan is handed back to the BIOS curves first, so
-# none is left at a speed airflow set. The config in ~/.config/airflow is
-# kept, in case airflow comes back.
+# none is left at a speed airflow set. The config in ~/.config/airflow and
+# the saved profile in ~/.local/state/airflow are kept, in case airflow
+# comes back.
 set -euo pipefail
 
-# Run as yourself: this removes what bin/install put in place for you, and asks for sudo only for the
-# system steps. Under sudo, $HOME and the user services would be root's.
+# Run as yourself: this removes what bin/install put in place for you, and
+# asks for sudo only for the system steps. Under sudo, $HOME and the user
+# services would be root's.
 if [[ $EUID -eq 0 ]]; then
   echo "airflow: run this as yourself, without sudo; it asks for your password when it needs it" >&2
   exit 1
@@ -39,12 +41,15 @@ for hwmon in /sys/class/hwmon/hwmon*; do
     || echo 0 | sudo tee "$hwmon/fan_control_watchdog" >/dev/null
 done
 
-for f in "$modules_conf" "$modprobe_conf" "$udev_rule"; do
+for f in "$modules_conf" "$modprobe_conf"; do
   if [[ -e $f ]]; then
     sudo rm -f "$f"
   fi
 done
-sudo udevadm control --reload
+if [[ -e $udev_rule ]]; then
+  sudo rm -f "$udev_rule"
+  sudo udevadm control --reload
+fi
 if getent group "$group" >/dev/null; then
   sudo groupdel "$group"
 fi
@@ -53,4 +58,4 @@ if [[ -d /sys/module/$driver_module ]]; then
 fi
 omarchy pkg drop "$driver_pkg"
 
-echo "airflow: removed. Your config is still in ${XDG_CONFIG_HOME:-$HOME/.config}/airflow"
+echo "airflow: removed. Your config is still in ${XDG_CONFIG_HOME:-$HOME/.config}/airflow, and your profile in ${XDG_STATE_HOME:-$HOME/.local/state}/airflow"
