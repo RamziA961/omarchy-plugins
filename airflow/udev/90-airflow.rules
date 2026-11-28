@@ -1,0 +1,7 @@
+# airflow: lets the airflow group set fan speeds on the motherboard's
+# NCT6687 fan chip. Only each fan's speed (pwmN), its mode (pwmN_enable)
+# and the driver's safety timer (fan_control_watchdog) are opened up, and
+# only to that group; readings stay as they were. Runs whenever the
+# driver loads, at boot included. Installed by airflow's bin/install.
+ACTION=="add", SUBSYSTEM=="hwmon", ATTR{name}=="nct6687", \
+  RUN+="/usr/bin/sh -c 'cd /sys%p && chgrp airflow pwm[1-8] pwm[1-8]_enable fan_control_watchdog && chmod g+w pwm[1-8] pwm[1-8]_enable fan_control_watchdog'"

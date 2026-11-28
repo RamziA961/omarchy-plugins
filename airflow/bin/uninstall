@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
-# Removes what bin/install put in place, and hands every fan back to the
-# BIOS curves first, so no fan is left at a speed airflow set. The config
-# in ~/.config/airflow is kept, in case airflow comes back.
+# Removes what bin/install put in place: the CLI, service and panel, and
+# on MSI boards the driver, its boot and option files, the udev rule and
+# the airflow group. Every fan is handed back to the BIOS curves first, so
+# none is left at a speed airflow set. The config in ~/.config/airflow is
+# kept, in case airflow comes back.
 set -euo pipefail
+
+# Run as yourself: this removes what bin/install put in place for you, and asks for sudo only for the
+# system steps. Under sudo, $HOME and the user services would be root's.
+if [[ $EUID -eq 0 ]]; then
+  echo "airflow: run this as yourself, without sudo; it asks for your password when it needs it" >&2
+  exit 1
+fi
 
 systemctl --user disable --now airflow.service 2>/dev/null || true
 omarchy plugin disable airflow.panel 2>/dev/null || true
@@ -15,6 +24,9 @@ systemctl --user daemon-reload
 driver_pkg=nct6687d-dkms-git
 driver_module=nct6687
 modules_conf=/etc/modules-load.d/airflow.conf
+modprobe_conf=/etc/modprobe.d/airflow.conf
+udev_rule=/etc/udev/rules.d/90-airflow.rules
+group=airflow
 
 for hwmon in /sys/class/hwmon/hwmon*; do
   [[ $(cat "$hwmon/name" 2>/dev/null) == "$driver_module" ]] || continue
@@ -22,10 +34,19 @@ for hwmon in /sys/class/hwmon/hwmon*; do
     # 2 is the chip's own (BIOS) control on the nct6687 driver.
     [[ $(cat "$enable") == 2 ]] || echo 2 | sudo tee "$enable" >/dev/null
   done
+  # With every fan handed back, the safety timer has nothing left to do.
+  [[ $(cat "$hwmon/fan_control_watchdog" 2>/dev/null || echo 0) == 0 ]] \
+    || echo 0 | sudo tee "$hwmon/fan_control_watchdog" >/dev/null
 done
 
-if [[ -e $modules_conf ]]; then
-  sudo rm -f "$modules_conf"
+for f in "$modules_conf" "$modprobe_conf" "$udev_rule"; do
+  if [[ -e $f ]]; then
+    sudo rm -f "$f"
+  fi
+done
+sudo udevadm control --reload
+if getent group "$group" >/dev/null; then
+  sudo groupdel "$group"
 fi
 if [[ -d /sys/module/$driver_module ]]; then
   sudo modprobe -r "$driver_module" || echo "airflow: couldn't unload $driver_module; it's gone after a reboot" >&2

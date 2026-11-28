@@ -6,11 +6,25 @@
 #   ~/.config/airflow/airflow.toml       the config, only if there's none
 #
 # MSI boards run their fans from a Nuvoton NCT6687D, which the kernel's own
-# driver can't control. This installs the nct6687d driver from the AUR (DKMS
-# rebuilds it on every kernel update) and has it load at boot. It needs
-# sudo; other boards are left to the drivers Linux already has.
-# Run it again after any change; it skips what's already in place.
+# driver can't control. On those, this also sets up, with sudo:
+#   the nct6687d driver from the AUR (DKMS rebuilds it on every kernel
+#     update), loaded at boot             /etc/modules-load.d/airflow.conf
+#   its option for MSI's curve-based case fan control
+#                                         /etc/modprobe.d/airflow.conf
+#   an airflow group, with you in it, that may set fan speeds on that chip
+#     and nothing else                    /etc/udev/rules.d/90-airflow.rules
+# Other boards are left to the drivers Linux already has.
+# Run it again after any change; it skips what's already in place, and
+# needs no sudo when nothing changed.
 set -euo pipefail
+
+# Run as yourself: this installs airflow for you, and asks for sudo only
+# for the system steps. Under sudo, $HOME and the user services would be
+# root's.
+if [[ $EUID -eq 0 ]]; then
+  echo "airflow: run this as yourself, without sudo; it asks for your password when it needs it" >&2
+  exit 1
+fi
 
 cd "$(dirname "$0")/.."
 
@@ -18,7 +32,14 @@ bin_dir="$HOME/.local/bin"
 unit_dir="$HOME/.config/systemd/user"
 plugin_dir="$HOME/.config/omarchy/plugins/airflow"
 
-command -v cargo >/dev/null || { echo "airflow: cargo not found; install Rust first (mise use -g rust)" >&2; exit 1; }
+# A shell that didn't read your profile may not have Rust on its PATH.
+if ! command -v cargo >/dev/null; then
+  [[ -x $HOME/.cargo/bin/cargo ]] && PATH="$HOME/.cargo/bin:$PATH"
+fi
+if ! command -v cargo >/dev/null && command -v mise >/dev/null; then
+  eval "$(mise env -s bash)"
+fi
+command -v cargo >/dev/null || { echo "airflow: cargo not found; install Rust first: omarchy install dev-env rust" >&2; exit 1; }
 
 # Build and test before touching the system, so a broken build changes
 # nothing.
@@ -28,6 +49,14 @@ cargo test --release --locked --quiet
 driver_pkg=nct6687d-dkms-git
 driver_module=nct6687
 modules_conf=/etc/modules-load.d/airflow.conf
+modprobe_conf=/etc/modprobe.d/airflow.conf
+# Newer MSI boards set case fans through a 7-point curve; a single speed
+# value is rejected. With this option the driver writes the speed to every
+# point, and puts the original curve back when airflow lets go. It has no
+# effect on boards that don't use that layout.
+modprobe_options="options $driver_module msi_fan_brute_force=1"
+udev_rule=/etc/udev/rules.d/90-airflow.rules
+group=airflow
 
 board_vendor=$(cat /sys/class/dmi/id/board_vendor 2>/dev/null || true)
 
@@ -39,13 +68,57 @@ if [[ $board_vendor == Micro-Star* ]]; then
   if [[ $(cat "$modules_conf" 2>/dev/null) != "$driver_module" ]]; then
     echo "$driver_module" | sudo tee "$modules_conf" >/dev/null
   fi
+
+  # The group and the rule come before the driver loads, so the rule
+  # applies when it does.
+  if ! getent group "$group" >/dev/null; then
+    echo "airflow: adding the $group group, which may set fan speeds"
+    sudo groupadd --system "$group"
+  fi
+  if [[ " $(id -nG "$USER") " != *" $group "* ]]; then
+    echo "airflow: adding $USER to the $group group"
+    sudo usermod -aG "$group" "$USER"
+  fi
+  if ! cmp -s udev/90-airflow.rules "$udev_rule"; then
+    sudo install -Dm644 udev/90-airflow.rules "$udev_rule"
+    sudo udevadm control --reload
+  fi
+
   # /sys/module has a folder for each loaded module. (lsmod | grep -q fails
   # under pipefail: grep stops reading early and lsmod dies of SIGPIPE.)
+  if [[ $(cat "$modprobe_conf" 2>/dev/null) != "$modprobe_options" ]]; then
+    echo "$modprobe_options" | sudo tee "$modprobe_conf" >/dev/null
+    # An option only takes effect when the driver loads. Unloading it hands
+    # every fan back to the BIOS; airflow is stopped first so it doesn't
+    # see the chip vanish, and is started again below.
+    if [[ -d /sys/module/$driver_module ]]; then
+      systemctl --user stop airflow.service 2>/dev/null || true
+      sudo modprobe -r "$driver_module"
+    fi
+  fi
   if [[ ! -d /sys/module/$driver_module ]]; then
     sudo modprobe "$driver_module"
   fi
-  grep -qx "$driver_module" /sys/class/hwmon/hwmon*/name 2>/dev/null \
-    || { echo "airflow: the $driver_module driver loaded but found no fan chip" >&2; exit 1; }
+
+  chip=""
+  for d in /sys/class/hwmon/hwmon*; do
+    [[ $(cat "$d/name" 2>/dev/null) == "$driver_module" ]] && chip=$d
+  done
+  [[ -n $chip ]] || { echo "airflow: the $driver_module driver loaded but found no fan chip" >&2; exit 1; }
+
+  # A driver loaded before the rule existed hasn't had it applied yet.
+  if [[ $(stat -c %G "$chip/fan_control_watchdog") != "$group" ]]; then
+    sudo udevadm trigger --action=add --subsystem-match=hwmon --attr-match=name="$driver_module"
+    sudo udevadm settle
+  fi
+  for f in "$chip"/pwm[1-8] "$chip"/pwm[1-8]_enable "$chip"/fan_control_watchdog; do
+    [[ $(stat -c '%G %A' "$f") == "$group "-rw-rw-* ]] \
+      || { echo "airflow: $f isn't writable by the $group group; check $udev_rule" >&2; exit 1; }
+  done
+  # Group changes reach programs only from the next login.
+  if [[ " $(id -nG) " != *" $group "* ]]; then
+    echo "airflow: log out and back in (or restart) before airflow can set fan speeds"
+  fi
 else
   echo "airflow: not an MSI board; using the sensor drivers Linux already has"
 fi
