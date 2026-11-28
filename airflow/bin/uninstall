@@ -4,6 +4,14 @@
 # in ~/.config/airflow is kept, in case airflow comes back.
 set -euo pipefail
 
+systemctl --user disable --now airflow.service 2>/dev/null || true
+omarchy plugin disable airflow.panel 2>/dev/null || true
+rm -f "$HOME/.local/bin/airflow" "$HOME/.config/systemd/user/airflow.service"
+if [[ -f $HOME/.config/omarchy/plugins/airflow/manifest.json ]]; then
+  rm -rf "$HOME/.config/omarchy/plugins/airflow"
+fi
+systemctl --user daemon-reload
+
 driver_pkg=nct6687d-dkms-git
 driver_module=nct6687
 modules_conf=/etc/modules-load.d/airflow.conf
