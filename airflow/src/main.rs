@@ -1,7 +1,13 @@
+use airflow::config;
+use airflow::daemon;
 use airflow::hwmon::{self, Chip, Kind};
+use airflow::protocol::{Message, State};
 use clap::{Parser, Subcommand};
+use std::io::{BufRead, BufReader};
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 /// Watch your machine's temperatures and fan speeds.
 #[derive(Parser)]
@@ -15,36 +21,70 @@ struct Cli {
 enum Command {
     /// One line: the CPU and GPU temperatures and the fans' speeds
     Status {
-        /// Print every chip as JSON, for scripts
+        /// Print the full state as JSON, for scripts
         #[arg(long)]
         json: bool,
     },
     /// Every temperature and fan, grouped by chip
     Sensors {
-        /// Print every chip as JSON, for scripts
+        /// Print the full state as JSON, for scripts
         #[arg(long)]
         json: bool,
     },
+    /// Run the service the commands above and the bar panel talk to
+    Daemon,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let chips = hwmon::read_all(Path::new(hwmon::ROOT));
-    match cli.command.unwrap_or(Command::Status { json: false }) {
-        Command::Status { json: true } | Command::Sensors { json: true } => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&chips).expect("chips serialize")
-            );
-        }
-        Command::Status { json: false } => println!("{}", summary(&chips)),
-        Command::Sensors { json: false } => print!("{}", table(&chips)),
+    let command = cli.command.unwrap_or(Command::Status { json: false });
+    if let Command::Daemon = command {
+        return match daemon::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("airflow daemon: {e}");
+                ExitCode::FAILURE
+            }
+        };
     }
-    if chips.is_empty() {
+    let state = current_state();
+    match command {
+        Command::Status { json: true } | Command::Sensors { json: true } => println!(
+            "{}",
+            serde_json::to_string_pretty(&state).expect("state serializes")
+        ),
+        Command::Status { json: false } => println!("{}", summary(&state.chips)),
+        Command::Sensors { json: false } => print!("{}", table(&state.chips)),
+        Command::Daemon => unreachable!(),
+    }
+    if state.chips.is_empty() {
         eprintln!("airflow: no sensors found under {}", hwmon::ROOT);
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// Asks the daemon, which sends its state as soon as anyone connects.
+/// When it isn't running, reads the sensors here instead: reading needs
+/// nothing the daemon has, so `airflow status` always works.
+fn current_state() -> State {
+    from_daemon().unwrap_or_else(|| {
+        let path = config::path();
+        let text = std::fs::read_to_string(&path).ok();
+        State::new(
+            hwmon::read_all(Path::new(hwmon::ROOT)),
+            &config::from_text(text.as_deref(), &path),
+        )
+    })
+}
+
+fn from_daemon() -> Option<State> {
+    let stream = UnixStream::connect(daemon::socket_path()).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).ok()?;
+    let Message::State(state) = serde_json::from_str(&line).ok()?;
+    Some(state)
 }
 
 /// `CPU 32°C · GPU 41°C · 3 fans, 585–630 RPM`
