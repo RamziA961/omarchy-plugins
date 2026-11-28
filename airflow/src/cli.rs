@@ -1,14 +1,18 @@
 //! The `airflow` command: what each subcommand does and how it prints.
 //! `main.rs` only hands over to `run`.
 
-use crate::config;
+use crate::config::{self, Mode};
+use crate::control::Profile;
+use crate::controller::ControlState;
 use crate::daemon::{self, Sources};
+use crate::fanchip::{self, FanChip};
 use crate::groups::Group;
 use crate::hwmon;
 use crate::protocol::{self, Message, State};
 use clap::{Parser, Subcommand};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -34,6 +38,13 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Show the fan profile, or pick one: bios, quiet, balanced, performance, full
+    Profile {
+        #[arg(value_enum)]
+        name: Option<Profile>,
+    },
+    /// Hand every fan airflow drives back to the BIOS (the service does this when it stops)
+    Release,
     /// Run the service the commands above and the bar panel talk to
     Daemon,
 }
@@ -51,6 +62,8 @@ pub fn run() -> ExitCode {
                 }
             };
         }
+        Command::Profile { name } => return profile(name),
+        Command::Release => return release(),
         Command::Status { json } => (json, false),
         Command::Sensors { json } => (json, true),
     };
@@ -62,6 +75,9 @@ pub fn run() -> ExitCode {
         );
     } else if full {
         print!("{}", table(&state.groups));
+        if let Some(control) = &state.control {
+            print!("{}", control_table(control));
+        }
     } else {
         println!("{}", summary(&state));
     }
@@ -88,7 +104,10 @@ fn from_daemon() -> Option<State> {
     stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line).ok()?;
-    let Message::State(state) = serde_json::from_str(&line).ok()?;
+    // The first line a client gets is always the state.
+    let Message::State(state) = serde_json::from_str(&line).ok()? else {
+        return None;
+    };
     let now = protocol::unix_now();
     if state.is_stale(now) {
         eprintln!(
@@ -98,6 +117,90 @@ fn from_daemon() -> Option<State> {
         return None;
     }
     Some(state)
+}
+
+/// `airflow profile`: shows the profile and mode, or sends a new profile
+/// to the service, which saves it and drives the fans by it at once.
+fn profile(name: Option<Profile>) -> ExitCode {
+    let Some(profile) = name else {
+        return match from_daemon().and_then(|s| s.control) {
+            Some(c) => {
+                println!("{}", profile_line(&c));
+                ExitCode::SUCCESS
+            }
+            None => fail(
+                "the airflow service isn't running. Start it with: systemctl --user start airflow",
+            ),
+        };
+    };
+    match request(&format!("profile {}", profile.name())) {
+        Ok(()) => {
+            println!("Profile: {}", profile.name());
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(&e),
+    }
+}
+
+/// `Profile: balanced (dry run)`
+fn profile_line(c: &ControlState) -> String {
+    let mode = match c.mode {
+        Mode::Off => " (control is off in the config)",
+        Mode::DryRun => " (dry run: nothing is set)",
+        Mode::On => "",
+    };
+    format!("Profile: {}{mode}", c.profile.name())
+}
+
+/// Sends one command and waits for the service's answer to it, skipping
+/// the states every client also receives.
+fn request(line: &str) -> Result<(), String> {
+    let mut stream = UnixStream::connect(daemon::socket_path()).map_err(|_| {
+        "the airflow service isn't running. Start it with: systemctl --user start airflow"
+            .to_string()
+    })?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .map_err(|e| e.to_string())?;
+    writeln!(stream, "{line}").map_err(|e| e.to_string())?;
+    let mut reader = BufReader::new(stream);
+    loop {
+        let mut text = String::new();
+        match reader.read_line(&mut text) {
+            Ok(0) => return Err("the airflow service closed the connection".into()),
+            Ok(_) => {}
+            Err(_) => return Err("the airflow service didn't answer".into()),
+        }
+        if let Ok(Message::Reply { ok, error }) = serde_json::from_str(text.trim()) {
+            return if ok {
+                Ok(())
+            } else {
+                Err(error.unwrap_or_else(|| "the service refused that".into()))
+            };
+        }
+    }
+}
+
+/// `airflow release`: hands back every fan anything drives on the fan chip
+/// and stops the safety timer. The service runs it when it stops, crashed
+/// or not. With nothing to hand back it writes nothing.
+fn release() -> ExitCode {
+    let Some(dir) = fanchip::find(Path::new(hwmon::ROOT)) else {
+        return ExitCode::SUCCESS;
+    };
+    match FanChip::at(dir).release_all() {
+        Ok(0) => ExitCode::SUCCESS,
+        Ok(n) => {
+            println!("airflow: handed {n} fan(s) back to the BIOS");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(&format!("couldn't hand the fans back to the BIOS: {e}")),
+    }
+}
+
+fn fail(message: &str) -> ExitCode {
+    eprintln!("airflow: {message}");
+    ExitCode::FAILURE
 }
 
 /// `Cool · CPU 42°C · GPU 26°C · 3 fans, 651–854 RPM`
@@ -150,6 +253,41 @@ fn table(groups: &[Group]) -> String {
             } else {
                 out += &format!("  {:width$}  {:>5} RPM\n", f.label, f.rpm);
             }
+        }
+    }
+    out
+}
+
+/// Under `airflow sensors`, when control isn't off:
+/// ```text
+/// Fan control: balanced (dry run: nothing is set)
+///   System fan 2     55%  curve
+/// ```
+fn control_table(c: &ControlState) -> String {
+    if c.mode == Mode::Off {
+        return String::new();
+    }
+    let mut out = format!(
+        "Fan control: {}\n",
+        profile_line(c).trim_start_matches("Profile: ")
+    );
+    if !c.problem.is_empty() {
+        out += &format!("  Not driving the fans: {}\n", c.problem);
+    }
+    let width = c
+        .fans
+        .iter()
+        .map(|f| f.label.chars().count())
+        .max()
+        .unwrap_or(0);
+    for f in &c.fans {
+        match (f.percent, f.why) {
+            (Some(p), Some(why)) => {
+                let why = serde_json::to_value(why).ok();
+                let why = why.as_ref().and_then(|w| w.as_str()).unwrap_or("");
+                out += &format!("  {:width$}  {:>4.0}%  {why}\n", f.label, p);
+            }
+            _ => out += &format!("  {:width$}  BIOS\n", f.label),
         }
     }
     out

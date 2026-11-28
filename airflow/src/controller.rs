@@ -1,0 +1,419 @@
+//! Drives the fans: takes `control`'s decisions to the fan chip once a
+//! reading, in the mode the config asks for.
+//!
+//! In `on` mode, each reading it first renews the driver's safety timer,
+//! then sets each fan whose speed changed or that the chip gave back (as
+//! after sleep). Any failure lets go of every fan, says why, and waits
+//! `RETRY` before trying again. Switching to `off` or `dry-run`, picking
+//! BIOS, or taking a fan off the list hands those fans back at once.
+
+use crate::config::{Control, Mode};
+use crate::control::{self, Decision, Profile, Why};
+use crate::fanchip::{self, Channel, FanChip};
+use crate::groups;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// How long the driver waits for a renewal before handing the fans back.
+/// Readings come every second, so nine can be missed first.
+pub const WATCHDOG_SECS: u32 = 10;
+/// How long to wait after a failure before taking the fans again.
+pub const RETRY: Duration = Duration::from_secs(30);
+
+/// What airflow is doing with the fans, for the panel and `airflow sensors`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ControlState {
+    pub mode: Mode,
+    pub profile: Profile,
+    pub fans: Vec<FanState>,
+    /// Why airflow isn't driving the fans when it should be; empty when fine.
+    pub problem: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FanState {
+    pub label: String,
+    /// The speed airflow set, or in a dry run would set; None when the
+    /// BIOS has the fan.
+    pub percent: Option<f64>,
+    pub why: Option<Why>,
+}
+
+pub struct Controller {
+    hwmon: PathBuf,
+    /// The fans airflow has taken from the BIOS, and the 0–255 it last
+    /// wrote to each.
+    held: HashMap<u32, (Channel, u8)>,
+    /// The speed each fan was last given, live or dry, which the next
+    /// decision starts from.
+    last: HashMap<String, f64>,
+    problem: String,
+    retry_at: Option<Instant>,
+}
+
+impl Controller {
+    pub fn new(hwmon: PathBuf) -> Controller {
+        Controller {
+            hwmon,
+            held: HashMap::new(),
+            last: HashMap::new(),
+            problem: String::new(),
+            retry_at: None,
+        }
+    }
+
+    /// One reading's worth of control.
+    pub fn step(
+        &mut self,
+        config: &Control,
+        profile: Profile,
+        cpu: Option<f64>,
+        gpu: Option<f64>,
+    ) -> ControlState {
+        let idle = |fans: &[String]| {
+            fans.iter()
+                .map(|label| FanState {
+                    label: label.clone(),
+                    percent: None,
+                    why: None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut state = ControlState {
+            mode: config.mode,
+            profile,
+            fans: idle(&config.fans),
+            problem: String::new(),
+        };
+        if config.mode == Mode::Off || profile == Profile::Bios || config.fans.is_empty() {
+            self.let_go();
+            self.last.clear();
+            self.problem.clear();
+            self.retry_at = None;
+            return state;
+        }
+        let live = config.mode == Mode::On;
+        if !live {
+            self.let_go();
+        }
+        if live && self.retry_at.is_some_and(|t| Instant::now() < t) {
+            state.problem = self.problem.clone();
+            return state;
+        }
+
+        let Some(dir) = fanchip::find(&self.hwmon) else {
+            return self.fail(state, "the fan chip's driver isn't loaded".into());
+        };
+        let chip = FanChip::at(dir);
+        let channels = match chip.channels(&config.fans, groups::fan_name, live) {
+            Ok(c) => c,
+            Err(e) => return self.fail(state, e),
+        };
+
+        let decisions: Vec<(Channel, Decision)> = channels
+            .into_iter()
+            .filter_map(|ch| {
+                let last = self.last.get(&ch.label).copied();
+                control::decide(profile, cpu, gpu, config.min, last).map(|d| (ch, d))
+            })
+            .collect();
+
+        if live {
+            if let Err(e) = self.drive(&chip, &decisions) {
+                return self.fail(state, e);
+            }
+        } else {
+            for (ch, d) in &decisions {
+                let before = self.last.get(&ch.label).map(|p| control::to_pwm(*p));
+                if before != Some(control::to_pwm(d.percent)) {
+                    eprintln!(
+                        "airflow: dry run: would set {} to {:.0}% ({:?})",
+                        ch.label, d.percent, d.why
+                    );
+                }
+            }
+        }
+        for (ch, d) in &decisions {
+            self.last.insert(ch.label.clone(), d.percent);
+        }
+        self.problem.clear();
+        self.retry_at = None;
+        state.fans = decisions
+            .into_iter()
+            .map(|(ch, d)| FanState {
+                label: ch.label,
+                percent: Some(d.percent),
+                why: Some(d.why),
+            })
+            .collect();
+        state
+    }
+
+    /// The live writes. The timer is renewed before anything else, so a
+    /// fan is never driven without it.
+    fn drive(&mut self, chip: &FanChip, decisions: &[(Channel, Decision)]) -> Result<(), String> {
+        chip.arm(WATCHDOG_SECS)
+            .map_err(|e| format!("couldn't arm the fan chip's safety timer: {e}"))?;
+        // Fans no longer on the list go back to the BIOS.
+        let wanted: Vec<u32> = decisions.iter().map(|(ch, _)| ch.n).collect();
+        let dropped: Vec<u32> = self
+            .held
+            .keys()
+            .copied()
+            .filter(|n| !wanted.contains(n))
+            .collect();
+        for n in dropped {
+            let _ = chip.release(n);
+            self.held.remove(&n);
+        }
+        for (ch, d) in decisions {
+            let pwm = control::to_pwm(d.percent);
+            let same = self.held.get(&ch.n).is_some_and(|(_, w)| *w == pwm);
+            if same && chip.is_manual(ch.n) {
+                continue;
+            }
+            if self.held.contains_key(&ch.n) && !chip.is_manual(ch.n) {
+                eprintln!(
+                    "airflow: the fan chip gave {} back; taking it again",
+                    ch.label
+                );
+            }
+            chip.set(ch.n, pwm)
+                .map_err(|e| format!("couldn't set {}: {e}", ch.label))?;
+            if !same {
+                eprintln!(
+                    "airflow: set {} to {:.0}% ({:?})",
+                    ch.label, d.percent, d.why
+                );
+            }
+            self.held.insert(ch.n, (ch.clone(), pwm));
+        }
+        Ok(())
+    }
+
+    /// Lets go of every fan, says why, and waits before trying again.
+    fn fail(&mut self, mut state: ControlState, problem: String) -> ControlState {
+        if problem != self.problem {
+            eprintln!("airflow: not driving the fans: {problem}");
+        }
+        self.let_go();
+        self.last.clear();
+        self.problem = problem.clone();
+        if state.mode == Mode::On {
+            self.retry_at = Some(Instant::now() + RETRY);
+        }
+        state.problem = problem;
+        state
+    }
+
+    /// Hands every fan airflow took back to the BIOS and stops the timer.
+    /// Errors are only logged: the timer gives them back regardless.
+    pub fn let_go(&mut self) {
+        if self.held.is_empty() {
+            return;
+        }
+        if let Some(dir) = fanchip::find(&self.hwmon) {
+            let chip = FanChip::at(dir);
+            for (n, (ch, _)) in &self.held {
+                match chip.release(*n) {
+                    Ok(()) => eprintln!("airflow: handed {} back to the BIOS", ch.label),
+                    Err(e) => eprintln!("airflow: couldn't hand {} back: {e}", ch.label),
+                }
+            }
+            if let Err(e) = chip.disarm() {
+                eprintln!("airflow: couldn't stop the safety timer: {e}");
+            }
+        }
+        self.held.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    struct FakeSys(PathBuf);
+
+    impl FakeSys {
+        fn new() -> FakeSys {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let root = std::env::temp_dir().join(format!(
+                "airflow-controller-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let dir = root.join("hwmon10");
+            std::fs::create_dir_all(&dir).unwrap();
+            for (f, v) in [
+                ("name", "nct6687"),
+                ("fan1_label", "CPU Fan"),
+                ("fan4_label", "System Fan #2"),
+                ("fan5_label", "System Fan #3"),
+                ("fan_control_watchdog", "0"),
+            ] {
+                std::fs::write(dir.join(f), format!("{v}\n")).unwrap();
+            }
+            for n in 1..=8 {
+                std::fs::write(dir.join(format!("pwm{n}")), "67\n").unwrap();
+                std::fs::write(dir.join(format!("pwm{n}_enable")), "2\n").unwrap();
+            }
+            FakeSys(root)
+        }
+
+        fn get(&self, f: &str) -> String {
+            std::fs::read_to_string(self.0.join("hwmon10").join(f))
+                .unwrap()
+                .trim()
+                .to_string()
+        }
+
+        fn put(&self, f: &str, v: &str) {
+            std::fs::write(self.0.join("hwmon10").join(f), v).unwrap();
+        }
+    }
+
+    impl Drop for FakeSys {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn config(mode: Mode) -> Control {
+        Control {
+            mode,
+            fans: vec!["System fan 2".into(), "System fan 3".into()],
+            min: 25.0,
+        }
+    }
+
+    #[test]
+    fn off_and_bios_write_nothing() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        for (mode, profile) in [(Mode::Off, Profile::Quiet), (Mode::On, Profile::Bios)] {
+            let s = c.step(&config(mode), profile, Some(70.0), None);
+            assert!(
+                s.fans.iter().all(|f| f.percent.is_none()),
+                "{mode:?} {profile:?}"
+            );
+        }
+        assert_eq!(sys.get("pwm4_enable"), "2");
+        assert_eq!(sys.get("fan_control_watchdog"), "0");
+    }
+
+    #[test]
+    fn a_dry_run_decides_and_writes_nothing() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        let s = c.step(&config(Mode::DryRun), Profile::Balanced, Some(65.0), None);
+        assert_eq!(s.fans[0].percent, Some(55.0));
+        assert_eq!(s.problem, "");
+        for f in ["pwm4_enable", "pwm5_enable", "pwm4", "fan_control_watchdog"] {
+            let before = if f == "pwm4" {
+                "67"
+            } else if f.ends_with("watchdog") {
+                "0"
+            } else {
+                "2"
+            };
+            assert_eq!(sys.get(f), before, "{f}");
+        }
+    }
+
+    #[test]
+    fn on_arms_the_timer_and_sets_only_the_listed_fans() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        let s = c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        assert_eq!(s.problem, "");
+        assert_eq!(sys.get("fan_control_watchdog"), WATCHDOG_SECS.to_string());
+        assert_eq!(
+            (sys.get("pwm4_enable").as_str(), sys.get("pwm4").as_str()),
+            ("1", "141")
+        );
+        assert_eq!(sys.get("pwm5_enable"), "1");
+        assert_eq!(sys.get("pwm1_enable"), "2", "the CPU fan isn't listed");
+    }
+
+    #[test]
+    fn takes_a_fan_again_when_the_chip_gives_it_back() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        sys.put("pwm4_enable", "2\n");
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        assert_eq!(sys.get("pwm4_enable"), "1");
+    }
+
+    #[test]
+    fn hands_back_on_bios_off_or_leaving_the_list() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        let mut one = config(Mode::On);
+        one.fans.pop();
+        c.step(&one, Profile::Balanced, Some(65.0), None);
+        assert_eq!(
+            (
+                sys.get("pwm4_enable").as_str(),
+                sys.get("pwm5_enable").as_str()
+            ),
+            ("1", "2")
+        );
+        c.step(&one, Profile::Bios, Some(65.0), None);
+        assert_eq!(sys.get("pwm4_enable"), "2");
+        assert_eq!(sys.get("fan_control_watchdog"), "0");
+        c.step(&config(Mode::On), Profile::Quiet, Some(65.0), None);
+        c.step(&config(Mode::DryRun), Profile::Quiet, Some(65.0), None);
+        assert_eq!(sys.get("pwm4_enable"), "2", "a dry run lets go");
+    }
+
+    #[test]
+    fn no_cpu_reading_drives_the_fans_at_full() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        let s = c.step(&config(Mode::On), Profile::Quiet, None, None);
+        assert_eq!(s.fans[0].why, Some(Why::NoCpu));
+        assert_eq!(sys.get("pwm4"), "255");
+    }
+
+    #[test]
+    fn a_failure_lets_go_says_why_and_waits() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        let mut bad = config(Mode::On);
+        bad.fans.push("Pump".into());
+        let s = c.step(&bad, Profile::Balanced, Some(65.0), None);
+        assert!(s.problem.contains("Pump"), "{}", s.problem);
+        assert_eq!(sys.get("pwm4_enable"), "2", "let go");
+        assert_eq!(sys.get("fan_control_watchdog"), "0");
+        // Fixed, but within RETRY it waits rather than taking them again.
+        let s = c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        assert!(!s.problem.is_empty());
+        assert_eq!(sys.get("pwm4_enable"), "2");
+    }
+
+    #[test]
+    fn a_missing_chip_is_a_problem_not_a_crash() {
+        let mut c = Controller::new(PathBuf::from("/nonexistent/hwmon"));
+        let s = c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        assert!(s.problem.contains("driver"), "{}", s.problem);
+    }
+
+    #[test]
+    fn slows_down_from_where_it_was() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        c.step(&config(Mode::On), Profile::Balanced, Some(75.0), None);
+        let s = c.step(&config(Mode::On), Profile::Balanced, Some(60.0), None);
+        assert_eq!(
+            s.fans[0].percent,
+            Some(74.0),
+            "one step down, not straight to the curve"
+        );
+    }
+}

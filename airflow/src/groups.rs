@@ -204,7 +204,7 @@ fn board_name(raw: &str) -> String {
 }
 
 /// `CPU Fan` → `CPU fan`, `System Fan #2` → `System fan 2`.
-fn fan_name(raw: &str) -> String {
+pub fn fan_name(raw: &str) -> String {
     match raw {
         "Pump Fan" => "Pump".into(),
         _ => raw.replace(" Fan", " fan").replace(" #", " "),

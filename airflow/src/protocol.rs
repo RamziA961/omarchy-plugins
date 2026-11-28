@@ -10,9 +10,16 @@
 //!   Labels are the names from `groups`, but still come from hardware, so
 //!   the panel shows them as plain text.
 //!
-//! airflow only reports for now, so nothing goes the other way.
+//!   `control` says what airflow is doing with the fans: the mode, the
+//!   profile, each fan's speed and why, and any problem. It's null when
+//!   the CLI read the sensors itself because the daemon wasn't running.
+//! - `{"type":"reply","ok":true}` or `{"type":"reply","ok":false,"error":"..."}`
+//!   to the client that sent a command, so it knows which line answers it.
+//!
+//! Commands go the other way as plain lines; there's one, `profile <name>`.
 
 use crate::config::Config;
+use crate::controller::ControlState;
 use crate::feel::Feel;
 use crate::groups::{self, Group};
 use crate::hwmon::{self, Chip, Kind};
@@ -36,6 +43,7 @@ pub struct State {
     pub theme: Theme,
     /// When the sensors were read, in seconds since the Unix epoch.
     pub read_at: f64,
+    pub control: Option<ControlState>,
 }
 
 /// Readings older than this are stale: the daemon reads every second, so
@@ -55,6 +63,7 @@ impl State {
             hot: config.hot,
             theme,
             read_at: unix_now(),
+            control: None,
         }
     }
 
@@ -81,9 +90,28 @@ pub fn unix_now() -> f64 {
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Message {
     State(State),
+    Reply {
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
 }
 
 impl Message {
+    pub fn ok() -> Message {
+        Message::Reply {
+            ok: true,
+            error: None,
+        }
+    }
+
+    pub fn error(text: impl Into<String>) -> Message {
+        Message::Reply {
+            ok: false,
+            error: Some(text.into()),
+        }
+    }
+
     /// One line of JSON. serde_json escapes newlines inside strings, so
     /// a label from hardware can't split a message.
     pub fn line(&self) -> String {
@@ -146,5 +174,17 @@ mod tests {
     fn reads_back() {
         let m = Message::State(state());
         assert_eq!(serde_json::from_str::<Message>(&m.line()).unwrap(), m);
+    }
+
+    #[test]
+    fn replies_are_flat_and_tagged() {
+        assert_eq!(Message::ok().line(), r#"{"type":"reply","ok":true}"#);
+        assert_eq!(
+            Message::error("nope").line(),
+            r#"{"type":"reply","ok":false,"error":"nope"}"#
+        );
+        for m in [Message::ok(), Message::error("nope")] {
+            assert_eq!(serde_json::from_str::<Message>(&m.line()).unwrap(), m);
+        }
     }
 }
