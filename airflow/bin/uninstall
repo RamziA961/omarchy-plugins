@@ -19,7 +19,7 @@ done
 if [[ -e $modules_conf ]]; then
   sudo rm -f "$modules_conf"
 fi
-if lsmod | grep -q "^$driver_module "; then
+if [[ -d /sys/module/$driver_module ]]; then
   sudo modprobe -r "$driver_module" || echo "airflow: couldn't unload $driver_module; it's gone after a reboot" >&2
 fi
 omarchy pkg drop "$driver_pkg"

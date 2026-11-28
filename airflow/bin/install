@@ -25,7 +25,9 @@ if [[ $board_vendor == Micro-Star* ]]; then
   if [[ $(cat "$modules_conf" 2>/dev/null) != "$driver_module" ]]; then
     echo "$driver_module" | sudo tee "$modules_conf" >/dev/null
   fi
-  if ! lsmod | grep -q "^$driver_module "; then
+  # /sys/module has a folder for each loaded module. (lsmod | grep -q fails
+  # under pipefail: grep stops reading early and lsmod dies of SIGPIPE.)
+  if [[ ! -d /sys/module/$driver_module ]]; then
     sudo modprobe "$driver_module"
   fi
   grep -qx "$driver_module" /sys/class/hwmon/hwmon*/name 2>/dev/null \
