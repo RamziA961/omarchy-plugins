@@ -31,5 +31,8 @@
   "service.down": "The airflow service isn't running. Start it with: systemctl --user start airflow",
   "service.stale": "The airflow service has stopped sending readings. Its log: journalctl --user -u airflow",
   "service.empty": "No temperature sensors found. If this is an MSI board, run airflow's bin/install to add the fan chip driver.",
-  "bar.tooltip": "Airflow: %1"
+  "bar.tooltip": "Airflow: %1",
+  "tooltip.fans": "Fans: %1",
+  "tooltip.dryRun": "%1 (dry run)",
+  "tooltip.notDriven": "not driven"
 }

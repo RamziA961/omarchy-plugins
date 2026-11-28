@@ -48,6 +48,17 @@ Panel {
     return parts.length > 0 ? parts.join(" · ") : strings.t("status.none")
   }
 
+  // The bar's tooltip: the status, then the fan profile when fan control is
+  // on. "Fans: Balanced", "Fans: Balanced (dry run)", or "Fans: not
+  // driven" when the controller reports a problem.
+  readonly property string barTooltip: {
+    if (!showControl || flow.stale) return statusText
+    var fans = flow.controlProblem !== "" ? strings.t("tooltip.notDriven")
+      : flow.controlMode === "dry-run" ? strings.t("tooltip.dryRun").arg(profileLabel(flow.profile))
+      : profileLabel(flow.profile)
+    return statusText + " · " + strings.t("tooltip.fans").arg(fans)
+  }
+
   // Shown under the readings when they can't be trusted, or there are none.
   readonly property string problemText: !flow.connected ? strings.t("service.down")
     : flow.stale ? strings.t("service.stale")
@@ -130,7 +141,7 @@ Panel {
     // Without fresh readings the number dims, as Omarchy's widgets do for
     // a thing that's off, rather than showing an old one in full color.
     foreground: root.hasCpu ? root.heat(flow.cpu, root.barForeground) : Qt.darker(root.barForeground, 1.55)
-    tooltipText: root.opened ? "" : strings.t("bar.tooltip").arg(root.statusText)
+    tooltipText: root.opened ? "" : strings.t("bar.tooltip").arg(root.barTooltip)
     onPressed: function(b) { root.toggle() }
     Behavior on foreground {
       ColorAnimation { duration: Style.duration(400) }
