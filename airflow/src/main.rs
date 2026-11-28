@@ -1,7 +1,7 @@
 use airflow::config;
 use airflow::daemon;
 use airflow::hwmon::{self, Chip, Kind};
-use airflow::protocol::{Message, State};
+use airflow::protocol::{self, Message, State};
 use clap::{Parser, Subcommand};
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
@@ -65,8 +65,9 @@ fn main() -> ExitCode {
 }
 
 /// Asks the daemon, which sends its state as soon as anyone connects.
-/// When it isn't running, reads the sensors here instead: reading needs
-/// nothing the daemon has, so `airflow status` always works.
+/// When it isn't running, or is stuck sending old readings, reads the
+/// sensors here instead: reading needs nothing the daemon has, so
+/// `airflow status` always works.
 fn current_state() -> State {
     from_daemon().unwrap_or_else(|| {
         let path = config::path();
@@ -84,6 +85,13 @@ fn from_daemon() -> Option<State> {
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line).ok()?;
     let Message::State(state) = serde_json::from_str(&line).ok()?;
+    if state.is_stale(protocol::unix_now()) {
+        eprintln!(
+            "airflow: the service's readings are {:.0}s old; reading the sensors directly",
+            state.age(protocol::unix_now())
+        );
+        return None;
+    }
     Some(state)
 }
 

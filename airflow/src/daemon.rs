@@ -94,12 +94,12 @@ pub fn serve(
             config = config::from_text(text.as_deref(), config_path);
             config_text = text;
         }
+        // Sent every time, changed or not: the steady beat is how clients
+        // tell a quiet machine from a stuck daemon.
         let line = state_line(root, &config);
         let mut hub = hub.lock().unwrap();
-        if line != hub.latest {
-            hub.clients.retain_mut(|c| send_line(c, &line));
-            hub.latest = line;
-        }
+        hub.clients.retain_mut(|c| send_line(c, &line));
+        hub.latest = line;
     }
 }
 
@@ -133,7 +133,7 @@ mod tests {
     use std::io::{BufRead, BufReader};
 
     #[test]
-    fn sends_the_state_on_connect_and_again_when_a_reading_changes() {
+    fn sends_the_state_on_connect_then_after_every_reading() {
         let dir = std::env::temp_dir().join(format!("airflow-daemon-test-{}", std::process::id()));
         let chip = dir.join("sys/hwmon3");
         std::fs::create_dir_all(&chip).unwrap();
@@ -163,6 +163,9 @@ mod tests {
         let first = next();
         assert_eq!(first.chips[0].main_temp(), Some(40.0));
         assert_eq!((first.warm, first.hot), (60.0, config::DEFAULT_HOT));
+        let again = next();
+        assert_eq!(again.chips, first.chips, "unchanged readings still arrive");
+        assert!(again.read_at >= first.read_at);
 
         std::fs::write(chip.join("temp1_input"), "71500\n").unwrap();
         assert_eq!(next().chips[0].main_temp(), Some(71.5));

@@ -1,9 +1,12 @@
 //! The messages the daemon sends over its socket, one JSON object per line.
 //! The bar panel parses them in QML; the CLI reads them back with serde.
 //!
-//! - `{"type":"state","chips":[...],"warm":65.0,"hot":85.0}` to each client
-//!   as soon as it connects, and to everyone whenever a reading or the
-//!   config changes.
+//! - `{"type":"state","chips":[...],"warm":65.0,"hot":85.0,"read_at":...}`
+//!   to each client as soon as it connects, and to everyone after every
+//!   reading, changed or not. A client that hears nothing for a few seconds
+//!   knows the daemon is stuck, and `read_at` says how old a state is.
+//!   Hardware labels are passed on as they are, so the panel shows them as
+//!   plain text.
 //!
 //! airflow only reports for now, so nothing goes the other way.
 
@@ -17,16 +20,42 @@ pub struct State {
     /// Where the bar icon turns yellow, then red, by the CPU in °C.
     pub warm: f64,
     pub hot: f64,
+    /// When the sensors were read, in seconds since the Unix epoch.
+    pub read_at: f64,
 }
 
+/// Readings older than this are stale: the daemon reads every second, so
+/// three missed readings mean it's stuck.
+pub const STALE_AFTER: f64 = 3.0;
+
 impl State {
+    /// A state read just now.
     pub fn new(chips: Vec<Chip>, config: &Config) -> State {
         State {
             chips,
             warm: config.warm,
             hot: config.hot,
+            read_at: unix_now(),
         }
     }
+
+    /// Seconds since the reading, at `now` seconds since the Unix epoch.
+    /// A reading from the future (the clock was set back) counts as fresh.
+    pub fn age(&self, now: f64) -> f64 {
+        (now - self.read_at).max(0.0)
+    }
+
+    pub fn is_stale(&self, now: f64) -> bool {
+        self.age(now) > STALE_AFTER
+    }
+}
+
+/// Wall-clock time, which the panel can compare too. A clock that jumps
+/// only makes one reading look stale, and the next one is fresh again.
+pub fn unix_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -75,12 +104,24 @@ mod tests {
             line.starts_with(r#"{"type":"state","chips":[{"kind":"board""#),
             "{line}"
         );
-        assert!(line.ends_with(r#""warm":65.0,"hot":85.0}"#), "{line}");
+        assert!(
+            line.contains(r#""warm":65.0,"hot":85.0,"read_at":"#),
+            "{line}"
+        );
         assert!(!line.contains('\n'), "one message per line");
         assert!(
             !line.contains("path"),
             "the sysfs path stays inside the daemon"
         );
+    }
+
+    #[test]
+    fn a_state_goes_stale_after_three_seconds() {
+        let s = state();
+        assert!(!s.is_stale(s.read_at + 1.0));
+        assert!(!s.is_stale(s.read_at + STALE_AFTER));
+        assert!(s.is_stale(s.read_at + STALE_AFTER + 0.1));
+        assert!(!s.is_stale(s.read_at - 60.0), "clock set back");
     }
 
     #[test]
