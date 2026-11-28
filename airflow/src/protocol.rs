@@ -91,7 +91,6 @@ mod tests {
                     rpm: 650,
                     channel: 1,
                 }],
-                path: Default::default(),
             }],
             &Config::default(),
         )

@@ -37,25 +37,29 @@ enum Command {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let command = cli.command.unwrap_or(Command::Status { json: false });
-    if let Command::Daemon = command {
-        return match daemon::run() {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("airflow daemon: {e}");
-                ExitCode::FAILURE
-            }
-        };
-    }
+    let (json, full) = match cli.command.unwrap_or(Command::Status { json: false }) {
+        Command::Daemon => {
+            return match daemon::run() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("airflow daemon: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        Command::Status { json } => (json, false),
+        Command::Sensors { json } => (json, true),
+    };
     let state = current_state();
-    match command {
-        Command::Status { json: true } | Command::Sensors { json: true } => println!(
+    if json {
+        println!(
             "{}",
             serde_json::to_string_pretty(&state).expect("state serializes")
-        ),
-        Command::Status { json: false } => println!("{}", summary(&state.chips)),
-        Command::Sensors { json: false } => print!("{}", table(&state.chips)),
-        Command::Daemon => unreachable!(),
+        );
+    } else if full {
+        print!("{}", table(&state.chips));
+    } else {
+        println!("{}", summary(&state.chips));
     }
     if state.chips.is_empty() {
         eprintln!("airflow: no sensors found under {}", hwmon::ROOT);
@@ -70,11 +74,9 @@ fn main() -> ExitCode {
 /// `airflow status` always works.
 fn current_state() -> State {
     from_daemon().unwrap_or_else(|| {
-        let path = config::path();
-        let text = std::fs::read_to_string(&path).ok();
         State::new(
             hwmon::read_all(Path::new(hwmon::ROOT)),
-            &config::from_text(text.as_deref(), &path),
+            &config::load(&config::path()),
         )
     })
 }
@@ -85,10 +87,11 @@ fn from_daemon() -> Option<State> {
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line).ok()?;
     let Message::State(state) = serde_json::from_str(&line).ok()?;
-    if state.is_stale(protocol::unix_now()) {
+    let now = protocol::unix_now();
+    if state.is_stale(now) {
         eprintln!(
             "airflow: the service's readings are {:.0}s old; reading the sensors directly",
-            state.age(protocol::unix_now())
+            state.age(now)
         );
         return None;
     }
@@ -170,7 +173,6 @@ mod tests {
                     channel: i as u32 + 1,
                 })
                 .collect(),
-            path: Default::default(),
         }
     }
 

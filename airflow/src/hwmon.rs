@@ -69,8 +69,6 @@ pub struct Chip {
     pub driver: String,
     pub temps: Vec<Temp>,
     pub fans: Vec<Fan>,
-    #[serde(skip)]
-    pub path: PathBuf,
 }
 
 impl Chip {
@@ -96,12 +94,13 @@ pub fn read_all(root: &Path) -> Vec<Chip> {
     // hwmon10 after hwmon9, not after hwmon1.
     dirs.sort_by_key(|p| {
         let name = p.file_name().unwrap_or_default().to_string_lossy();
-        let n: u32 = name.trim_start_matches("hwmon").parse().unwrap_or(u32::MAX);
-        n
+        name.trim_start_matches("hwmon")
+            .parse::<u32>()
+            .unwrap_or(u32::MAX)
     });
     let mut chips: Vec<Chip> = dirs.iter().filter_map(|d| read_chip(d)).collect();
-    // A CPU's built-in graphics show up as a GPU with no fan and only an
-    // edge temperature; with a graphics card beside it, that's just noise.
+    // A CPU's built-in graphics show up as a GPU with no fan; beside a
+    // graphics card, which has one, they're just noise.
     let gpu_with_fan = chips
         .iter()
         .any(|c| c.kind == Kind::Gpu && !c.fans.is_empty());
@@ -180,7 +179,6 @@ pub fn read_chip(dir: &Path) -> Option<Chip> {
         driver,
         temps,
         fans,
-        path: dir.to_path_buf(),
     })
 }
 

@@ -69,6 +69,11 @@ pub fn path() -> PathBuf {
     base.join("airflow/airflow.toml")
 }
 
+/// Reads and parses the config at `path`, as `from_text` does.
+pub fn load(path: &Path) -> Config {
+    from_text(std::fs::read_to_string(path).ok().as_deref(), path)
+}
+
 pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
     toml::from_str::<Config>(text).map(Config::sanitized)
 }
