@@ -78,6 +78,16 @@ Panel {
     profileCursor = Math.max(0, Math.min(n - 1, (profileCursor >= 0 ? at + dx : at)))
   }
 
+  // Every fan airflow reads, from the Fans group.
+  readonly property var fans: {
+    var g = flow.groups.filter(function(g) { return g.part === "fans" })
+    return g.length > 0 ? g[0].fans : []
+  }
+
+  function coolsAPart(f) { return /^(CPU|Pump|GPU)/.test(f.label) }
+  readonly property var partFans: fans.filter(coolsAPart)
+  readonly property var caseFans: fans.filter(function(f) { return !coolsAPart(f) })
+
   // The control entry for a fan in the Fans group, or null.
   function controlOf(label) {
     var fans = flow.controlFans
@@ -174,12 +184,13 @@ Panel {
 
           Hero { width: parent.width }
 
-          ControlSection {
+          FanSection {
             width: column.width
-            visible: root.showControl
+            visible: root.fans.length > 0 || root.showControl
           }
 
-          // The groups in two columns: CPU beside GPU, and so on down.
+          // The temperatures in two columns: CPU beside GPU, and so on down.
+          // The fans have their own section above, under the profiles.
           Grid {
             id: groupGrid
             width: column.width
@@ -189,7 +200,7 @@ Panel {
             readonly property real cell: (width - columnSpacing) / 2
 
             Repeater {
-              model: flow.groups
+              model: flow.groups.filter(function(g) { return g.part !== "fans" })
               ReadingGroup {
                 required property var modelData
                 width: groupGrid.cell
@@ -263,23 +274,25 @@ Panel {
     }
   }
 
-  // The profiles to pick from. A dry run says it only shows; a problem says
-  // why airflow isn't driving the fans. Each driven fan's speed shows in
-  // its own row under Fans, so it's listed once.
-  component ControlSection: Column {
+  // Every fan, under the profiles that drive them, so picking one shows its
+  // effect right below. The profiles show only when fan control is on in
+  // the config. A dry run says it only shows; a problem says why airflow
+  // isn't driving the fans.
+  component FanSection: Column {
     spacing: Style.space(8)
     opacity: flow.fresh ? 1 : 0.45
 
     PanelSeparator { foreground: root.foreground }
 
     PanelSectionHeader {
-      text: strings.t("control.title").toUpperCase()
+      text: strings.t("part.fans").toUpperCase()
       foreground: root.foreground
       fontFamily: root.fontFamily
     }
 
     ButtonGroup {
       id: profileButtons
+      visible: root.showControl
       width: parent.width
       options: flow.profiles.map(function(p) { return { value: p, label: root.profileLabel(p) } })
       value: flow.profile
@@ -292,8 +305,36 @@ Panel {
       onHovered: function(i, on) { if (on) root.profileCursor = i }
     }
 
+    // Fans that cool a part (CPU, pump, GPU) on the left, case fans on the
+    // right, so the case fans stay together however many there are.
+    Row {
+      id: fanColumns
+      width: parent.width
+      spacing: Style.space(24)
+      readonly property real cell: (width - spacing) / 2
+
+      Repeater {
+        model: [root.partFans, root.caseFans]
+        Column {
+          id: fanColumn
+          required property var modelData
+          width: fanColumns.cell
+          spacing: Style.space(6)
+
+          Repeater {
+            model: fanColumn.modelData
+            FanReading {
+              required property var modelData
+              width: fanColumns.cell
+              fan: modelData
+            }
+          }
+        }
+      }
+    }
+
     Text {
-      visible: flow.controlMode === "dry-run" || flow.controlProblem !== ""
+      visible: root.showControl && (flow.controlMode === "dry-run" || flow.controlProblem !== "")
       width: parent.width
       textFormat: Text.PlainText
       text: flow.controlProblem !== "" ? flow.controlProblem : strings.t("control.dryRun")
@@ -304,7 +345,7 @@ Panel {
     }
   }
 
-  // One part: a separator, its name, then a row per temperature or fan.
+  // One part: a separator, its name, then a row per temperature.
   // Old readings stay readable but faded, so it's clear they aren't live.
   component ReadingGroup: Column {
     property var group: ({})
@@ -331,22 +372,20 @@ Panel {
       }
     }
 
-    Repeater {
-      model: group.fans
-      Reading {
-        required property var modelData
-        width: parent.width
-        label: modelData.label
-        readonly property var driven: root.showControl ? root.controlOf(modelData.label) : null
-        readonly property bool alarm: driven !== null && (driven.why === "too-hot" || driven.why === "no-cpu")
-        // A graphics card stops its fan when it's cool; that's not a fault.
-        readonly property string speed: modelData.rpm === 0 ? strings.t("value.idle")
-          : strings.t("value.rpm").arg(Commons.I18n.formatNumber(modelData.rpm))
-        // "756 RPM · 30%": what it's doing, then what airflow set.
-        value: driven !== null && !isNaN(driven.percent) ? speed + " · " + root.fanValue(driven) : speed
-        valueColor: alarm ? root.urgent : root.dim
-      }
-    }
+  }
+
+  // "System fan 2    756 RPM · 30%": what it's doing, then, for a fan
+  // airflow drives, what airflow set.
+  component FanReading: Reading {
+    property var fan: ({})
+    readonly property var driven: root.showControl ? root.controlOf(fan.label) : null
+    readonly property bool alarm: driven !== null && (driven.why === "too-hot" || driven.why === "no-cpu")
+    // A graphics card stops its fan when it's cool; that's not a fault.
+    readonly property string speed: fan.rpm === 0 ? strings.t("value.idle")
+      : strings.t("value.rpm").arg(Commons.I18n.formatNumber(fan.rpm))
+    label: fan.label
+    value: driven !== null && !isNaN(driven.percent) ? speed + " · " + root.fanValue(driven) : speed
+    valueColor: alarm ? root.urgent : root.dim
   }
 
   // "Tctl          42 °C"
