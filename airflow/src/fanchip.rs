@@ -28,7 +28,8 @@ pub fn find(root: &Path) -> Option<PathBuf> {
         .find(|d| std::fs::read_to_string(d.join("name")).is_ok_and(|n| n.trim() == DRIVER))
 }
 
-/// One fan airflow may drive: its name and its channel on the chip.
+/// One fan airflow may drive: its name as airflow shows it (`System fan 2`,
+/// whichever name the config used) and its channel on the chip.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Channel {
     pub label: String,
@@ -62,11 +63,11 @@ impl FanChip {
     ) -> Result<Vec<Channel>, String> {
         let mut found = Vec::new();
         for name in wanted {
-            let n = (1..=8).find(|n| {
-                std::fs::read_to_string(self.dir.join(format!("fan{n}_label")))
-                    .is_ok_and(|l| l.trim() == name || shown(l.trim()) == *name)
+            let hit = (1..=8).find_map(|n| {
+                let raw = read(&self.dir.join(format!("fan{n}_label")))?;
+                (raw == *name || shown(&raw) == *name).then(|| (n, shown(&raw)))
             });
-            let Some(n) = n else {
+            let Some((n, label)) = hit else {
                 return Err(format!("no fan called \"{name}\" on the fan chip"));
             };
             if writing {
@@ -74,10 +75,7 @@ impl FanChip {
                     writable(&self.dir.join(&file))?;
                 }
             }
-            found.push(Channel {
-                label: name.clone(),
-                n,
-            });
+            found.push(Channel { label, n });
         }
         if writing {
             writable(&self.dir.join("fan_control_watchdog"))?;
@@ -240,6 +238,12 @@ mod tests {
         let wanted = ["System fan 2".to_string(), "System Fan #3".to_string()];
         let found = fc.channels(&wanted, shown, true).unwrap();
         assert_eq!(found.iter().map(|c| c.n).collect::<Vec<_>>(), [4, 5]);
+        let labels: Vec<&str> = found.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["System fan 2", "System fan 3"],
+            "the shown name, whichever was asked for"
+        );
         assert_eq!(chip.get("pwm4_enable"), "2", "looking doesn't take the fan");
         let err = fc.channels(&["Pump".to_string()], shown, true).unwrap_err();
         assert!(err.contains("no fan called \"Pump\""), "{err}");

@@ -4,7 +4,8 @@ import Quickshell.Io
 
 // Holds one connection to the airflow daemon, which sends its whole state
 // as soon as anyone connects and again after every reading, once a second.
-// Nothing goes the other way. See airflow's src/protocol.rs.
+// The one command, `profile <name>`, goes back on the same socket. See
+// airflow's src/protocol.rs.
 Item {
   id: root
 
@@ -36,6 +37,15 @@ Item {
   property color yellow: "#e0af68"
   property color red: "#f7768e"
 
+  // What airflow does with the fans; see src/controller.rs. "off" hides
+  // fan control from the panel.
+  readonly property var profiles: ["bios", "quiet", "balanced", "performance", "full"]
+  property string controlMode: "off"
+  property string profile: "bios"
+  // [{ label, percent (NaN when the BIOS has it), why }]
+  property var controlFans: []
+  property string controlProblem: ""
+
   function _hex(v) { return /^#[0-9a-f]{6}$/i.test(String(v)) }
   function _temp(v) { return typeof v === "number" && isFinite(v) && v > -50 && v < 200 }
   function _text(v) { return String(v === undefined || v === null ? "" : v).slice(0, 64) }
@@ -64,6 +74,22 @@ Item {
     })
   }
 
+  function _control(c) {
+    var modes = ["off", "dry-run", "on"]
+    var whys = ["curve", "no-cpu", "too-hot", "full"]
+    if (!c || typeof c !== "object" || modes.indexOf(c.mode) < 0) {
+      controlMode = "off"
+      return
+    }
+    controlMode = c.mode
+    profile = profiles.indexOf(c.profile) >= 0 ? c.profile : "bios"
+    controlFans = (Array.isArray(c.fans) ? c.fans : []).filter(function(f) { return f }).slice(0, 8).map(function(f) {
+      var p = typeof f.percent === "number" && isFinite(f.percent) ? Math.max(0, Math.min(100, f.percent)) : NaN
+      return { label: _text(f.label), percent: p, why: whys.indexOf(f.why) >= 0 ? f.why : "" }
+    })
+    controlProblem = String(c.problem || "").slice(0, 300)
+  }
+
   function apply(state) {
     cpu = _temp(state.cpu) ? state.cpu : NaN
     gpu = _temp(state.gpu) ? state.gpu : NaN
@@ -76,12 +102,21 @@ Item {
     }
     if (state.theme && _hex(state.theme.yellow)) yellow = state.theme.yellow
     if (state.theme && _hex(state.theme.red)) red = state.theme.red
+    _control(state.control)
     heardAt = Date.now()
     // A daemon stuck mid-reading still answers new clients with its last
     // state; its age gives that away. A clock set back reads as fresh.
     var age = Date.now() / 1000 - Number(state.read_at)
     stale = isFinite(age) && age * 1000 > staleAfterMs
     ready = true
+  }
+
+  // Only a profile from the fixed list is ever sent, so nothing else can
+  // reach the daemon from here.
+  function setProfile(name) {
+    if (!sock.connected || profiles.indexOf(name) < 0) return
+    sock.write("profile " + name + "\n")
+    sock.flush()
   }
 
   function receive(line) {

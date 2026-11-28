@@ -7,7 +7,8 @@ import qs.Ui
 
 // The CPU temperature in the bar, in the bar's own color until the CPU
 // warms up, then the theme's yellow, then its red. The panel puts a word to
-// it and lists every temperature and fan speed airflow reads, by part.
+// it, lets you pick a fan profile when fan control is on in the config, and
+// lists every temperature and fan speed airflow reads, by part.
 Panel {
   id: root
   moduleName: "airflow"
@@ -56,7 +57,40 @@ Panel {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  onOpenedChanged: if (opened) Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+  // Fan control shows only once it's turned on in the config.
+  readonly property bool showControl: flow.connected && flow.controlMode !== "off"
+  // The profile the keyboard is on; -1 until an arrow is pressed.
+  property int profileCursor: -1
+
+  onOpenedChanged: if (opened) {
+    profileCursor = -1
+    Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+  }
+
+  function profileLabel(name) {
+    return strings.t("profile." + name, name)
+  }
+
+  // Left and right walk the profiles, starting from the one in use.
+  function moveProfile(dx) {
+    var n = flow.profiles.length
+    var at = profileCursor >= 0 ? profileCursor : flow.profiles.indexOf(flow.profile)
+    profileCursor = Math.max(0, Math.min(n - 1, (profileCursor >= 0 ? at + dx : at)))
+  }
+
+  // The control entry for a fan in the Fans group, or null.
+  function controlOf(label) {
+    var fans = flow.controlFans
+    for (var i = 0; i < fans.length; i++) if (fans[i].label === label) return fans[i]
+    return null
+  }
+
+  // "30%", "100% · too hot", or "BIOS".
+  function fanValue(f) {
+    if (isNaN(f.percent)) return strings.t("control.bios")
+    var pct = strings.t("value.percent").arg(Commons.I18n.formatNumber(Math.round(f.percent)))
+    return f.why === "too-hot" || f.why === "no-cpu" ? pct + " · " + strings.t("why." + f.why) : pct
+  }
 
   // Just the number, "42°". Until there's a reading, a dash holds its
   // place; a stale one stays, dimmed, so the bar doesn't jump around.
@@ -101,7 +135,9 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(320))
+    // Wide enough for the readings in two columns and the five profiles
+    // on one line, so the panel doesn't need to scroll.
+    contentWidth: panel.fittedContentWidth(Style.space(560))
     contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(640))
 
     PanelKeyCatcher {
@@ -109,9 +145,17 @@ Panel {
       anchors.fill: parent
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
-      // j/k and the arrows scroll when the list is taller than the panel.
+      // Up and down scroll when the list is taller than the panel; left
+      // and right walk the profiles, and Enter picks one.
       onMoveRequested: function(dx, dy) {
         if (dy !== 0) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + dy * Style.space(40)))
+        if (dx !== 0 && root.showControl) root.moveProfile(dx)
+      }
+      onActivateRequested: if (root.showControl && root.profileCursor >= 0) flow.setProfile(flow.profiles[root.profileCursor])
+      // 1-5 pick a profile directly.
+      onTextKey: function(t) {
+        var i = parseInt(t, 10) - 1
+        if (root.showControl && i >= 0 && i < flow.profiles.length) flow.setProfile(flow.profiles[i])
       }
 
       Flickable {
@@ -130,12 +174,27 @@ Panel {
 
           Hero { width: parent.width }
 
-          Repeater {
-            model: flow.groups
-            ReadingGroup {
-              required property var modelData
-              width: column.width
-              group: modelData
+          ControlSection {
+            width: column.width
+            visible: root.showControl
+          }
+
+          // The groups in two columns: CPU beside GPU, and so on down.
+          Grid {
+            id: groupGrid
+            width: column.width
+            columns: 2
+            columnSpacing: Style.space(24)
+            rowSpacing: Style.space(12)
+            readonly property real cell: (width - columnSpacing) / 2
+
+            Repeater {
+              model: flow.groups
+              ReadingGroup {
+                required property var modelData
+                width: groupGrid.cell
+                group: modelData
+              }
             }
           }
 
@@ -204,6 +263,47 @@ Panel {
     }
   }
 
+  // The profiles to pick from. A dry run says it only shows; a problem says
+  // why airflow isn't driving the fans. Each driven fan's speed shows in
+  // its own row under Fans, so it's listed once.
+  component ControlSection: Column {
+    spacing: Style.space(8)
+    opacity: flow.fresh ? 1 : 0.45
+
+    PanelSeparator { foreground: root.foreground }
+
+    PanelSectionHeader {
+      text: strings.t("control.title").toUpperCase()
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+    }
+
+    ButtonGroup {
+      id: profileButtons
+      width: parent.width
+      options: flow.profiles.map(function(p) { return { value: p, label: root.profileLabel(p) } })
+      value: flow.profile
+      focusable: false
+      cursorIndex: root.profileCursor
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      fontSize: Style.font.bodySmall
+      onChanged: function(v) { flow.setProfile(v) }
+      onHovered: function(i, on) { if (on) root.profileCursor = i }
+    }
+
+    Text {
+      visible: flow.controlMode === "dry-run" || flow.controlProblem !== ""
+      width: parent.width
+      textFormat: Text.PlainText
+      text: flow.controlProblem !== "" ? flow.controlProblem : strings.t("control.dryRun")
+      color: flow.controlProblem !== "" ? root.urgent : root.dim
+      wrapMode: Text.Wrap
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+  }
+
   // One part: a separator, its name, then a row per temperature or fan.
   // Old readings stay readable but faded, so it's clear they aren't live.
   component ReadingGroup: Column {
@@ -237,10 +337,14 @@ Panel {
         required property var modelData
         width: parent.width
         label: modelData.label
+        readonly property var driven: root.showControl ? root.controlOf(modelData.label) : null
+        readonly property bool alarm: driven !== null && (driven.why === "too-hot" || driven.why === "no-cpu")
         // A graphics card stops its fan when it's cool; that's not a fault.
-        value: modelData.rpm === 0 ? strings.t("value.idle")
+        readonly property string speed: modelData.rpm === 0 ? strings.t("value.idle")
           : strings.t("value.rpm").arg(Commons.I18n.formatNumber(modelData.rpm))
-        valueColor: root.dim
+        // "756 RPM · 30%": what it's doing, then what airflow set.
+        value: driven !== null && !isNaN(driven.percent) ? speed + " · " + root.fanValue(driven) : speed
+        valueColor: alarm ? root.urgent : root.dim
       }
     }
   }
