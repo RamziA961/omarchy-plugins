@@ -263,6 +263,9 @@ red, **Warm** in the 10°C just below yellow, **Chilly** under 40°C, and
 | `src/settings.rs` | The profile picked, kept across logins |
 | `src/theme.rs` | Reading the theme's yellow and red |
 | `src/cli.rs` | The CLI |
+| `src/sysfs.rs` | Reading and writing sysfs files, and finding hwmon chips |
+| `src/paths.rs` | Where airflow keeps things: the config, state and runtime folders |
+| `src/testing.rs` | Test helpers: throwaway folders and a fake fan chip |
 | `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, strings in `i18n/` |
 | `systemd/` | The user service |
 | `udev/` | The rule that lets the `airflow` group set fan speeds |
