@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Removes what bin/install put in place, and hands every fan back to the
+# BIOS curves first, so no fan is left at a speed airflow set.
+set -euo pipefail
+
+driver_pkg=nct6687d-dkms-git
+driver_module=nct6687
+modules_conf=/etc/modules-load.d/airflow.conf
+
+for hwmon in /sys/class/hwmon/hwmon*; do
+  [[ $(cat "$hwmon/name" 2>/dev/null) == "$driver_module" ]] || continue
+  for enable in "$hwmon"/pwm[0-9]_enable; do
+    # 2 is the chip's own (BIOS) control on the nct6687 driver.
+    [[ $(cat "$enable") == 2 ]] || echo 2 | sudo tee "$enable" >/dev/null
+  done
+done
+
+if [[ -e $modules_conf ]]; then
+  sudo rm -f "$modules_conf"
+fi
+if lsmod | grep -q "^$driver_module "; then
+  sudo modprobe -r "$driver_module" || echo "airflow: couldn't unload $driver_module; it's gone after a reboot" >&2
+fi
+omarchy pkg drop "$driver_pkg"
+
+echo "airflow: removed."

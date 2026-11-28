@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Installs airflow. For now that's the fan chip driver; the daemon, CLI and
+# bar panel join it as they're written.
+#
+# MSI boards run their fans from a Nuvoton NCT6687D, which the kernel's own
+# driver can't control. This installs the nct6687d driver from the AUR (DKMS
+# rebuilds it on every kernel update) and has it load at boot. It needs
+# sudo; other boards are left to the drivers Linux already has.
+# Run it again after any change; it skips what's already in place.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+driver_pkg=nct6687d-dkms-git
+driver_module=nct6687
+modules_conf=/etc/modules-load.d/airflow.conf
+
+board_vendor=$(cat /sys/class/dmi/id/board_vendor 2>/dev/null || true)
+
+if [[ $board_vendor == Micro-Star* ]]; then
+  if omarchy pkg missing "$driver_pkg"; then
+    echo "airflow: installing the MSI fan chip driver ($driver_pkg)"
+    omarchy pkg aur add "$driver_pkg" || { echo "airflow: couldn't install $driver_pkg from the AUR" >&2; exit 1; }
+  fi
+  if [[ $(cat "$modules_conf" 2>/dev/null) != "$driver_module" ]]; then
+    echo "$driver_module" | sudo tee "$modules_conf" >/dev/null
+  fi
+  if ! lsmod | grep -q "^$driver_module "; then
+    sudo modprobe "$driver_module"
+  fi
+  grep -qx "$driver_module" /sys/class/hwmon/hwmon*/name 2>/dev/null \
+    || { echo "airflow: the $driver_module driver loaded but found no fan chip" >&2; exit 1; }
+else
+  echo "airflow: not an MSI board; using the sensor drivers Linux already has"
+fi
+
+echo "airflow: installed."
