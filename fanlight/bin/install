@@ -3,6 +3,7 @@
 #   ~/.local/bin/fanlight                 the daemon and CLI
 #   ~/.config/systemd/user/               fanlight and its OpenRGB server
 #   ~/.config/omarchy/plugins/fanlight/   the bar panel
+#   ~/.config/fanlight/fanlight.toml      the config, only if there's none
 # Run it again after any change; it replaces what it installed before.
 set -euo pipefail
 
@@ -31,6 +32,14 @@ command -v openrgb >/dev/null || { echo "fanlight: openrgb not found; install it
 
 cargo build --release --locked
 cargo test --release --locked --quiet
+
+# The config is the user's from here on: copy the template only when
+# there's no config yet, so reinstalling never undoes their edits.
+config_file="${XDG_CONFIG_HOME:-$HOME/.config}/fanlight/fanlight.toml"
+if [[ ! -e $config_file ]]; then
+  install -Dm644 fanlight.toml "$config_file"
+  echo "fanlight: wrote $config_file"
+fi
 
 install -Dm755 target/release/fanlight "$bin_dir/fanlight"
 install -Dm644 -t "$unit_dir" systemd/fanlight.service systemd/fanlight-openrgb.service

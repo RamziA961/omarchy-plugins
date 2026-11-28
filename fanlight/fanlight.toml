@@ -1,0 +1,18 @@
+# fanlight config: settings you set once by hand. Edit freely; fanlight
+# picks up changes within a second. A setting left out takes its default,
+# shown here. Power, mode, color and fade time are set from the panel or
+# the CLI and kept in ~/.local/state/fanlight/settings.toml instead.
+
+# How strongly the theme's colors are saturated on the fans, from 0 (the
+# theme's own colors) to 1 (no white at all). LEDs make a soft color by
+# adding white light, so theme colors look washed out on fans without it.
+vivid = 1.0
+
+# LEDs to give a header OpenRGB reports as having none, from 1 to 1000.
+# Every LED shows the same color, so extra LEDs past a strip's end are
+# simply unused. Headers you've sized in the OpenRGB app keep your size.
+leds = 120
+
+# Where OpenRGB's server listens. fanlight-openrgb.service runs one here;
+# point this elsewhere to use a server you run yourself.
+openrgb = "127.0.0.1:6742"

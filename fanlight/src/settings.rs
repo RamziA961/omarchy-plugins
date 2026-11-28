@@ -61,7 +61,6 @@ mod tests {
             mode: Mode::Fixed,
             color: "cyan".into(),
             interval: 12.5,
-            vivid: 0.4,
         };
         let text = format(&s);
         assert!(text.contains("mode = \"fixed\""), "{text}");
@@ -81,6 +80,7 @@ mod tests {
             }
         );
         assert!(parse("power = \"maybe\"").is_err());
+        // vivid moved to the config; a state file from before still loads.
         assert_eq!(parse("interval = 8\nvivid = 0").unwrap().interval, 8.0);
     }
 

@@ -34,18 +34,18 @@ airflow ships `airflow.toml` with every setting at its default and a line
 on each, `bin/install` copies it into place only when there's none, and
 tests keep it in step with the code. Do the same here.
 
-- [ ] Decide what goes in it first. Today fanlight's only TOML is
+- [x] Decide what goes in it first. Today fanlight's only TOML is
       `~/.local/state/fanlight/settings.toml`, which the daemon rewrites
       on every change in the panel, so hand edits there get overwritten.
       A template fits the settings that are set by hand rather than from
       the panel (such as `vivid`, the LED count for unsized headers, or
       the OpenRGB address), in a config file of its own under
       `~/.config/`. The panel's choices stay in the state file.
-- [ ] The template in the repo, `bin/install` copying it only when
+- [x] The template in the repo, `bin/install` copying it only when
       missing, `bin/uninstall` leaving it in place.
-- [ ] Tests that the template parses, that its values equal the defaults,
+- [x] Tests that the template parses, that its values equal the defaults,
       and that it names every setting and no unknown ones.
-- [ ] A misspelled setting is an error with a warning that names it
+- [x] A misspelled setting is an error with a warning that names it
       (`deny_unknown_fields`), as airflow's config is.
 
 ## Fix the Rust instructions

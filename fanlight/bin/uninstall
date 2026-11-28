@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Removes what bin/install put in place. Saved settings in
-# ~/.local/state/fanlight are kept, in case fanlight comes back.
+# Removes what bin/install put in place. The config in ~/.config/fanlight
+# and the saved settings in ~/.local/state/fanlight are kept, in case
+# fanlight comes back.
 set -euo pipefail
 
 # Run as yourself: fanlight is installed for you, and nothing here needs
@@ -18,4 +19,4 @@ if [[ -f $HOME/.config/omarchy/plugins/fanlight/manifest.json ]]; then
   rm -rf "$HOME/.config/omarchy/plugins/fanlight"
 fi
 systemctl --user daemon-reload
-echo "fanlight: removed. Settings are still in ~/.local/state/fanlight"
+echo "fanlight: removed. Your config is still in ${XDG_CONFIG_HOME:-$HOME/.config}/fanlight, and your settings in ${XDG_STATE_HOME:-$HOME/.local/state}/fanlight"

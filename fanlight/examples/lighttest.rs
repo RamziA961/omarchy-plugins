@@ -1,7 +1,8 @@
 // Lights the fans blue, red, a red-to-blue fade, then off, to check the
 // whole path to the hardware by eye.
 use fanlight::color::{BLACK, Rgb};
-use fanlight::openrgb::{Client, DEFAULT_ADDR};
+use fanlight::config;
+use fanlight::openrgb::Client;
 use std::time::{Duration, Instant};
 
 fn hold(
@@ -26,8 +27,10 @@ fn hold(
 }
 
 fn main() -> std::io::Result<()> {
-    let mut client = Client::connect(DEFAULT_ADDR)?;
-    let targets = client.prepare(120)?;
+    // The server and LED count from fanlight's config, as the service uses.
+    let config = config::load(&config::path());
+    let mut client = Client::connect(&config.openrgb)?;
+    let targets = client.prepare(config.leds)?;
     println!("targets: {targets:?}");
     let blue = Rgb::new(0x7a, 0xa2, 0xf7);
     let red = Rgb::new(0xf7, 0x76, 0x8e);

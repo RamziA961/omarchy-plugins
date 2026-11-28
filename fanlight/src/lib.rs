@@ -2,6 +2,7 @@
 
 pub mod cli;
 pub mod color;
+pub mod config;
 pub mod daemon;
 pub mod engine;
 pub mod openrgb;

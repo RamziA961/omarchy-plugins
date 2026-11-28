@@ -3,6 +3,7 @@
 //! is described in `protocol`.
 
 use crate::color::Rgb;
+use crate::config;
 use crate::engine::{Command, Engine};
 use crate::openrgb::{self, Client, Target};
 use crate::paths;
@@ -33,8 +34,6 @@ const SLEPT: f64 = 5.0;
 const OPENRGB_SERVICE: &str = "fanlight-openrgb.service";
 /// Often enough for the bar icon to follow the fade with its own easing.
 const COLOR_PUSH: Duration = Duration::from_millis(200);
-/// LEDs given to a header OpenRGB has never been told the length of.
-pub const ZONE_LEDS: u32 = 120;
 /// Longer than any command; a client sending more is dropped.
 const MAX_LINE: u64 = 256;
 
@@ -114,6 +113,8 @@ fn read_loop(id: u64, stream: UnixStream, events: Sender<Event>) {
 /// The connection to OpenRGB and what it was last sent.
 struct Hardware {
     addr: String,
+    /// LEDs for a header OpenRGB reports as having none.
+    leds: u32,
     client: Option<Client>,
     targets: Vec<Target>,
     sent: Option<Rgb>,
@@ -122,9 +123,10 @@ struct Hardware {
 }
 
 impl Hardware {
-    fn new(addr: String) -> Self {
+    fn new(addr: String, leds: u32) -> Self {
         Hardware {
             addr,
+            leds,
             client: None,
             targets: Vec::new(),
             sent: None,
@@ -140,7 +142,7 @@ impl Hardware {
             return false;
         }
         let before = (self.problem.clone(), self.targets.clone());
-        match Client::connect(&self.addr).and_then(|mut c| c.prepare(ZONE_LEDS).map(|t| (c, t))) {
+        match Client::connect(&self.addr).and_then(|mut c| c.prepare(self.leds).map(|t| (c, t))) {
             Ok((client, targets)) => {
                 self.client = Some(client);
                 self.use_targets(targets);
@@ -188,8 +190,17 @@ impl Hardware {
         self.targets.clear();
         self.retry_at = Instant::now() + RECONNECT;
         self.problem = match e.kind() {
+            // Only fanlight's own server is one its service can start.
+            ErrorKind::ConnectionRefused | ErrorKind::NotFound
+                if self.addr == openrgb::DEFAULT_ADDR =>
+            {
+                format!(
+                    "Can't reach OpenRGB's server at {}. Start it with: systemctl --user start fanlight-openrgb",
+                    self.addr
+                )
+            }
             ErrorKind::ConnectionRefused | ErrorKind::NotFound => format!(
-                "Can't reach OpenRGB's server at {}. Start it with: systemctl --user start fanlight-openrgb",
+                "Can't reach OpenRGB's server at {}, set as `openrgb` in ~/.config/fanlight/fanlight.toml",
                 self.addr
             ),
             _ => format!("Lost OpenRGB: {e}"),
@@ -204,7 +215,7 @@ impl Hardware {
         };
         // A device came or went; size and pick targets afresh.
         let rescanned = match client.poll() {
-            Ok(true) => Some(client.prepare(ZONE_LEDS)),
+            Ok(true) => Some(client.prepare(self.leds)),
             Ok(false) => None,
             Err(e) => Some(Err(e)),
         };
@@ -243,14 +254,14 @@ impl Hardware {
     }
 }
 
-fn state(engine: &Engine, theme: &Theme, current: Rgb, hw: &Hardware) -> State {
+fn state(engine: &Engine, theme: &Theme, current: Rgb, hw: &Hardware, vivid: f64) -> State {
     let s = &engine.settings;
     State {
         power: s.power,
         mode: s.mode,
         color: s.color.clone(),
         interval: s.interval,
-        vivid: s.vivid,
+        vivid,
         palette: theme
             .palette
             .iter()
@@ -348,9 +359,9 @@ pub fn run() -> io::Result<()> {
     let socket = socket_path();
     let listener = bind(&socket)?;
     let settings_path = settings::path();
-    let custom_addr = std::env::var("FANLIGHT_OPENRGB").ok();
-    let own_server = custom_addr.is_none();
-    let addr = custom_addr.unwrap_or_else(|| openrgb::DEFAULT_ADDR.to_string());
+    let config_path = config::path();
+    let mut config_text = std::fs::read_to_string(&config_path).ok();
+    let mut config = config::from_text(config_text.as_deref(), &config_path);
 
     let clients: Clients = Arc::new(Mutex::new(Vec::new()));
     let (events_tx, events) = mpsc::channel();
@@ -364,7 +375,7 @@ pub fn run() -> io::Result<()> {
     let now = || start.elapsed().as_secs_f64();
     let mut watch = ThemeWatch::new(theme::colors_path());
     let mut engine = Engine::new(settings::load(&settings_path), &watch.theme, now());
-    let mut hw = Hardware::new(addr);
+    let mut hw = Hardware::new(config.openrgb.clone(), config.leds);
     let mut current = engine.output(&watch.theme, now());
     let mut theme_at = Instant::now();
     let mut pushed_color = current;
@@ -375,7 +386,7 @@ pub fn run() -> io::Result<()> {
     loop {
         let mut dirty = false;
         if sleep.check() {
-            hw.woke(own_server);
+            hw.woke(config.own_server());
             dirty = true;
         }
         dirty |= hw.ensure();
@@ -400,7 +411,7 @@ pub fn run() -> io::Result<()> {
                 };
                 current = engine.output(&watch.theme, now());
                 let text = match reply {
-                    Ok(()) => Message::ok(state(&engine, &watch.theme, current, &hw)),
+                    Ok(()) => Message::ok(state(&engine, &watch.theme, current, &hw, config.vivid)),
                     Err(e) => Message::error(e),
                 }
                 .line();
@@ -416,20 +427,40 @@ pub fn run() -> io::Result<()> {
                 engine.retheme(now());
                 dirty = true;
             }
+            // Parsed again only when the file changes, so a broken config
+            // warns once rather than every second.
+            let text = std::fs::read_to_string(&config_path).ok();
+            if text != config_text {
+                let fresh = config::from_text(text.as_deref(), &config_path);
+                config_text = text;
+                // A new server or LED count means connecting and sizing the
+                // headers afresh.
+                if (&fresh.openrgb, fresh.leds) != (&config.openrgb, config.leds) {
+                    eprintln!(
+                        "fanlight: config changed; reconnecting to OpenRGB at {}",
+                        fresh.openrgb
+                    );
+                    hw = Hardware::new(fresh.openrgb.clone(), fresh.leds);
+                }
+                config = fresh;
+                dirty = true;
+            }
         }
 
         let t = now();
         current = engine.output(&watch.theme, t);
-        let led = engine.led_output(&watch.theme, t);
+        let led = engine.led_output(&watch.theme, t, config.vivid);
         dirty |= hw.show(led);
 
         // New clients get the whole state right away.
         while let Ok(id) = hello.try_recv() {
-            let text = Message::State(state(&engine, &watch.theme, current, &hw)).line();
+            let text =
+                Message::State(state(&engine, &watch.theme, current, &hw, config.vivid)).line();
             send_to(&clients, id, &text);
         }
         if dirty {
-            let text = Message::State(state(&engine, &watch.theme, current, &hw)).line();
+            let text =
+                Message::State(state(&engine, &watch.theme, current, &hw, config.vivid)).line();
             broadcast(&clients, &text);
             pushed_color = current;
         } else if current != pushed_color && color_at.elapsed() >= COLOR_PUSH {

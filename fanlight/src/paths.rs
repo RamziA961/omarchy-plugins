@@ -8,6 +8,11 @@ pub fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
 }
 
+/// `$XDG_CONFIG_HOME`, or `~/.config`: files people edit.
+pub fn config_home() -> PathBuf {
+    xdg("XDG_CONFIG_HOME").unwrap_or_else(|| home().join(".config"))
+}
+
 /// `$XDG_STATE_HOME`, or `~/.local/state`: files programs keep for
 /// themselves, such as fanlight's settings.
 pub fn state_home() -> PathBuf {

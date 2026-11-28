@@ -38,10 +38,6 @@ pub struct Settings {
     /// Seconds each color takes to fade into the next while cycling.
     #[serde(deserialize_with = "whole_or_fraction")]
     pub interval: f64,
-    /// How far colors are pushed toward full saturation on their way to the
-    /// fans, from 0 (the theme's own colors) to 1 (no white at all).
-    #[serde(deserialize_with = "whole_or_fraction")]
-    pub vivid: f64,
 }
 
 /// Takes `8` as well as `8.0`. TOML keeps integers and floats apart, and a
@@ -66,7 +62,6 @@ impl Default for Settings {
             mode: Mode::Cycle,
             color: "blue".into(),
             interval: DEFAULT_INTERVAL,
-            vivid: 1.0,
         }
     }
 }
@@ -87,11 +82,6 @@ impl Settings {
             } else {
                 d.interval
             },
-            vivid: if (0.0..=1.0).contains(&self.vivid) {
-                self.vivid
-            } else {
-                d.vivid
-            },
             ..self
         }
     }
@@ -105,7 +95,6 @@ pub enum Command {
     Off,
     Toggle,
     Interval(f64),
-    Vivid(f64),
 }
 
 impl Command {
@@ -150,16 +139,6 @@ impl Command {
                     ));
                 }
                 Ok(Command::Interval(secs))
-            }
-            "vivid" => {
-                let text = arg.ok_or("'vivid' needs an amount from 0 to 1")?;
-                let amount: f64 = text
-                    .parse()
-                    .map_err(|_| format!("'{text}' isn't a number"))?;
-                if !amount.is_finite() || !(0.0..=1.0).contains(&amount) {
-                    return Err("vivid must be between 0 and 1".into());
-                }
-                Ok(Command::Vivid(amount))
             }
             "" => Err("empty command".into()),
             _ => Err(format!("unknown command '{verb}'")),
@@ -219,15 +198,10 @@ impl Engine {
                 self.settings.interval = secs;
                 self.epoch = now - phase * secs;
             }
-            Command::Vivid(amount) => self.settings.vivid = amount,
         }
         let changed = self.settings != before;
         // A new pace keeps the same color, so only other changes fade.
-        // Vividness is a tuning knob; it shows the moment it's turned.
-        if changed
-            && self.settings.interval == before.interval
-            && self.settings.vivid == before.vivid
-        {
+        if changed && self.settings.interval == before.interval {
             self.begin(now);
         }
         changed
@@ -287,10 +261,11 @@ impl Engine {
         self.last
     }
 
-    /// The color for the fans: `output` made vivid. The panel shows the
-    /// theme's own colors, so only the hardware gets this.
-    pub fn led_output(&mut self, theme: &Theme, now: f64) -> Rgb {
-        self.output(theme, now).vivid(self.settings.vivid)
+    /// The color for the fans: `output` made `vivid` (from the config, 0 to
+    /// 1). The panel shows the theme's own colors, so only the hardware gets
+    /// this. A new vividness shows at once, with no fade.
+    pub fn led_output(&mut self, theme: &Theme, now: f64, vivid: f64) -> Rgb {
+        self.output(theme, now).vivid(vivid)
     }
 
     /// Whether the color is still moving, so the caller can stop drawing
@@ -401,10 +376,9 @@ mod tests {
         let t = theme();
         let mut e = Engine::new(fixed("red"), &t, 0.0);
         assert_eq!(e.output(&t, 1.0), color("red"));
-        assert_eq!(e.led_output(&t, 1.0), color("red").vivid(1.0));
-        e.apply(Command::Vivid(0.0), &t, 2.0);
+        assert_eq!(e.led_output(&t, 1.0, 1.0), color("red").vivid(1.0));
         assert_eq!(
-            e.led_output(&t, 2.0),
+            e.led_output(&t, 2.0, 0.0),
             color("red"),
             "no fade for a vividness change"
         );
@@ -442,7 +416,9 @@ mod tests {
         assert!(Command::parse("interval nan").is_err());
         assert!(Command::parse("off now").is_err());
         assert!(Command::parse("dance").is_err());
-        assert_eq!(Command::parse("vivid 0.5"), Ok(Command::Vivid(0.5)));
-        assert!(Command::parse("vivid 2").is_err());
+        assert!(
+            Command::parse("vivid 0.5").is_err(),
+            "vivid is in the config now"
+        );
     }
 }

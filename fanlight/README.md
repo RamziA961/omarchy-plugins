@@ -41,6 +41,7 @@ root needed:
 | The daemon and CLI | `~/.local/bin/fanlight` |
 | Two user services, started at login | `~/.config/systemd/user/fanlight.service`, `fanlight-openrgb.service` |
 | The bar panel | `~/.config/omarchy/plugins/fanlight/` |
+| The config, only if you have none | `~/.config/fanlight/fanlight.toml` |
 
 The first install puts the fan icon right after the tray in the bar. Move it
 with `omarchy bar move fanlight.panel --after <widget>` (or `--section`,
@@ -78,7 +79,6 @@ fanlight cycle             # fade through the theme's colors
 fanlight color blue        # hold one: red, orange, yellow, green, cyan, blue, magenta
 fanlight interval 8        # seconds each color takes to fade into the next
 fanlight off               # also: on, toggle
-fanlight vivid 0.5         # how strongly to saturate the colors on the fans (0-1)
 fanlight status --json     # the full state, for scripts
 ```
 
@@ -86,25 +86,53 @@ Each command exits 0 on success, or prints the problem to stderr and exits 1.
 
 ## Settings
 
-Your choice is saved as you make it, in `~/.local/state/fanlight/settings.toml`:
+What you pick in the panel or with the commands above is saved as you pick
+it, in `~/.local/state/fanlight/settings.toml`:
 
 ```toml
 power = true
 mode = "cycle"
 color = "blue"
 interval = 6.0
-vivid = 1.0
 ```
 
 You can edit it by hand while the service is stopped. A missing or
 out-of-range value takes its default, so a bad edit never leaves the fans
 dark.
 
+## Config
+
+Settings you set once by hand are in `~/.config/fanlight/fanlight.toml`,
+which `bin/install` creates when you have none:
+
+```toml
+# How strongly the theme's colors are saturated on the fans, 0 to 1.
+vivid = 1.0
+# LEDs to give a header OpenRGB reports as having none, 1 to 1000.
+leds = 120
+# Where OpenRGB's server listens.
+openrgb = "127.0.0.1:6742"
+```
+
+fanlight picks up changes within a second; a new `leds` or `openrgb`
+reconnects to OpenRGB. A setting left out takes its default. A file that
+isn't valid TOML, or a misspelled setting, gives the defaults, and a value
+out of range resets only itself; the service's log says what was wrong.
+
 **`vivid`** is there because themes choose soft colors that look good on a
 dark screen, but an LED makes a soft color by adding white light, so theme
 colors look washed out on fans. At the default of 1, fanlight removes that
 white and keeps each color's hue, so Tokyo Night's pink-red `#f7768e`
 reaches the fans as `#f7002e`. The panel still shows the theme's own colors.
+
+**`leds`** matters only for a header OpenRGB has never been told the length
+of: fanlight sizes it to this many LEDs. Every LED shows the same color, so
+LEDs past the end of a strip are simply unused. Headers you've sized in the
+OpenRGB app keep your size.
+
+**`openrgb`** is where `fanlight-openrgb.service` runs OpenRGB's server.
+Point it at a server you run yourself, and fanlight connects there instead.
+
 
 ## Troubleshooting
 
@@ -121,15 +149,16 @@ panel shows the same message under the slider.
   `systemctl --user start fanlight`. Its log is
   `journalctl --user -u fanlight`.
 - **Some fans stay dark.** OpenRGB has to know how many LEDs sit on each
-  header. Headers it reports as having none get 120, which covers most fan
-  chains since every LED shows the same color. If you've sized a header in
+  header. Headers it reports as having none get `leds` from the config,
+  120 unless you change it, which covers most fan chains since every LED
+  shows the same color. If you've sized a header in
   the OpenRGB app, fanlight keeps your size; make it big enough for every fan
   on that header.
 - **The fans go dark after sleep.** Suspend and hibernate reset the lighting
   controller, and OpenRGB doesn't notice, so its colors go nowhere. fanlight
   watches for the wake and restarts `fanlight-openrgb` to bring the lights
-  back; it takes a few seconds. If you point fanlight at another server with
-  `FANLIGHT_OPENRGB`, restart that server after waking instead.
+  back; it takes a few seconds. If you point `openrgb` in the config at
+  another server, restart that server after waking instead.
 - **Nothing lights at all.** Run `cargo run --example probe` to list what
   OpenRGB can see and which devices fanlight would drive, then
   `cargo run --release --example lighttest` to show blue, red, a fade, and
@@ -163,7 +192,9 @@ panel shows the same message under the slider.
 | `src/openrgb.rs` | A small client for OpenRGB's network protocol |
 | `src/daemon.rs` | The service: frames, the socket, the theme watch |
 | `src/protocol.rs` | The JSON messages on the socket |
-| `src/settings.rs` | The TOML settings file |
+| `src/settings.rs` | The saved choices: power, mode, color, fade time |
+| `src/config.rs` | The TOML config: vivid, LEDs, the OpenRGB address |
+| `src/paths.rs` | Where fanlight keeps things: the config, state and runtime folders |
 | `src/theme.rs` | Reading the theme's colors and Hyprland's border |
 | `src/color.rs` | Color math: blending and the vivid adjustment |
 | `src/cli.rs` | The CLI |

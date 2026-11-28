@@ -39,8 +39,6 @@ enum Cmd {
     },
     /// Seconds each color takes to fade into the next (1-60)
     Interval { secs: f64 },
-    /// How far to saturate the theme's colors on the fans, 0 to 1 (default 1)
-    Vivid { amount: f64 },
     /// Turn the lights on, keeping the mode
     On,
     /// Turn the lights off, keeping the mode
@@ -59,7 +57,6 @@ impl Cmd {
             Cmd::Cycle => "cycle".into(),
             Cmd::Color { name } => format!("color {name}"),
             Cmd::Interval { secs } => format!("interval {secs}"),
-            Cmd::Vivid { amount } => format!("vivid {amount}"),
             Cmd::On => "on".into(),
             Cmd::Off => "off".into(),
             Cmd::Toggle => "toggle".into(),
@@ -181,13 +178,12 @@ mod tests {
 
     #[test]
     fn commands_become_the_lines_the_service_takes() {
-        let cases: [(&[&str], &str); 7] = [
+        let cases: [(&[&str], &str); 6] = [
             (&["status"], "status"),
             (&["cycle"], "cycle"),
             (&["color", "blue"], "color blue"),
             (&["interval", "8"], "interval 8"),
             (&["interval", "8.5"], "interval 8.5"),
-            (&["vivid", "0.5"], "vivid 0.5"),
             (&["toggle"], "toggle"),
         ];
         for (args, line) in cases {
