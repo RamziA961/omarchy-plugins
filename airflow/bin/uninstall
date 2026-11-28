@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Removes what bin/install put in place, and hands every fan back to the
-# BIOS curves first, so no fan is left at a speed airflow set.
+# BIOS curves first, so no fan is left at a speed airflow set. The config
+# in ~/.config/airflow is kept, in case airflow comes back.
 set -euo pipefail
 
 driver_pkg=nct6687d-dkms-git
@@ -23,4 +24,4 @@ if lsmod | grep -q "^$driver_module "; then
 fi
 omarchy pkg drop "$driver_pkg"
 
-echo "airflow: removed."
+echo "airflow: removed. Your config is still in ${XDG_CONFIG_HOME:-$HOME/.config}/airflow"

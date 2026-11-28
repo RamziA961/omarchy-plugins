@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs airflow. For now that's the fan chip driver; the daemon, CLI and
-# bar panel join it as they're written.
+# Installs airflow. For now that's the fan chip driver and the config; the
+# daemon, CLI and bar panel join them as they're written.
 #
 # MSI boards run their fans from a Nuvoton NCT6687D, which the kernel's own
 # driver can't control. This installs the nct6687d driver from the AUR (DKMS
@@ -32,6 +32,14 @@ if [[ $board_vendor == Micro-Star* ]]; then
     || { echo "airflow: the $driver_module driver loaded but found no fan chip" >&2; exit 1; }
 else
   echo "airflow: not an MSI board; using the sensor drivers Linux already has"
+fi
+
+# The config is the user's from here on: copy the template only when
+# there's no config yet, so reinstalling never undoes their edits.
+config_file="${XDG_CONFIG_HOME:-$HOME/.config}/airflow/airflow.toml"
+if [[ ! -e $config_file ]]; then
+  install -Dm644 airflow.toml "$config_file"
+  echo "airflow: wrote $config_file"
 fi
 
 echo "airflow: installed."
