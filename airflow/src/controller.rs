@@ -94,6 +94,10 @@ pub struct Controller {
     last: HashMap<String, f64>,
     /// The mode at the previous reading; a new one starts the log afresh.
     mode: Option<Mode>,
+    /// The profile at the previous reading. Picking another one goes
+    /// straight to its speeds: the slow fall is for temperatures easing
+    /// off, not for someone asking for quiet.
+    profile: Option<Profile>,
     /// When every fan's speed is next written again, changed or not. None
     /// writes them all at the next reading.
     rewrite_at: Option<Instant>,
@@ -110,6 +114,7 @@ impl Controller {
             logged: HashMap::new(),
             last: HashMap::new(),
             mode: None,
+            profile: None,
             rewrite_at: None,
             problem: String::new(),
             retry_at: None,
@@ -136,6 +141,10 @@ impl Controller {
         if self.mode != Some(config.mode) {
             self.logged.clear();
             self.mode = Some(config.mode);
+        }
+        if self.profile != Some(profile) {
+            self.last.clear();
+            self.profile = Some(profile);
         }
         let mut state = ControlState {
             mode: config.mode,
@@ -596,6 +605,21 @@ mod tests {
         lose_target_then_step(&sys, &mut c);
         assert_eq!(sys.get("pwm4"), "141");
         assert_eq!(sys.get("pwm5"), "141");
+    }
+
+    #[test]
+    fn a_new_profile_goes_straight_to_its_speed() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        c.step(&config(Mode::On), Profile::Full, Some(40.0), None);
+        assert_eq!(sys.get("pwm4"), "255");
+        let s = c.step(&config(Mode::On), Profile::Balanced, Some(40.0), None);
+        assert_eq!(
+            s.fans[0].percent,
+            Some(30.0),
+            "not 99%, a step down from full"
+        );
+        assert_eq!(sys.get("pwm4"), control::to_pwm(30.0).to_string());
     }
 
     #[test]

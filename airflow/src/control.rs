@@ -13,6 +13,8 @@
 //! - Speeds rise at once (the fan chip ramps them smoothly by itself) but
 //!   fall only once the temperature is `DEAD_BAND` below where they were
 //!   set, and then by `FALL_PER_READING` at a time, so fans don't surge.
+//!   That's for temperatures easing off; picking another profile goes
+//!   straight to its speeds (see `controller`).
 
 use serde::{Deserialize, Serialize};
 
