@@ -16,10 +16,10 @@ airflow only reads sensors. Your fans keep running on the BIOS's curves.
 
 ## Install
 
-You need Rust:
+You need Rust, which Omarchy installs with:
 
 ```bash
-mise use -g rust
+omarchy install dev-env rust
 ```
 
 Then, from this folder:
