@@ -2,6 +2,7 @@
 //! reads it; it's for editing by hand, and the daemon picks up changes on
 //! its next reading without a restart.
 
+use crate::paths;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -115,13 +116,7 @@ fn whole_or_fraction<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
 }
 
 pub fn path() -> PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".config")
-        });
-    base.join("airflow/airflow.toml")
+    paths::config_home().join("airflow/airflow.toml")
 }
 
 /// Reads and parses the config at `path`, as `from_text` does.

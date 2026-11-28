@@ -20,7 +20,6 @@
   "value.rpm": "%1 RPM",
   "value.idle": "Idle",
   "value.percent": "%1%",
-  "control.bios": "BIOS",
   "control.dryRun": "Dry run: these are the speeds airflow would set. It sets nothing until mode = \"on\" in ~/.config/airflow/airflow.toml.",
   "profile.bios": "BIOS",
   "profile.quiet": "Quiet",

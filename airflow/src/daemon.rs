@@ -7,6 +7,7 @@ use crate::config::{self, Config};
 use crate::control::Profile;
 use crate::controller::Controller;
 use crate::hwmon;
+use crate::paths;
 use crate::protocol::{Message, State};
 use crate::settings::{self, Settings};
 use crate::theme;
@@ -67,19 +68,7 @@ fn slept(with_sleep: f64, awake: f64) -> bool {
 }
 
 pub fn socket_path() -> PathBuf {
-    match std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-        Some(dir) => Path::new(&dir).join("airflow.sock"),
-        None => std::env::temp_dir().join(format!("airflow-{}.sock", home_owner_uid())),
-    }
-}
-
-/// The real uid would need libc; the owner of $HOME is the same person and
-/// needs only std.
-fn home_owner_uid() -> u32 {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(std::env::var_os("HOME").unwrap_or_default())
-        .map(|m| m.uid())
-        .unwrap_or(0)
+    paths::runtime_file("airflow.sock")
 }
 
 /// Binds the socket, refusing to start a second daemon. A socket file left
@@ -233,12 +222,14 @@ fn command(line: &str, settings: &mut Settings, path: &Path) -> (Message, bool) 
                 }
                 (Message::ok(), changed)
             }
-            None => (
-                Message::error(format!(
-                    "unknown profile '{name}'; use bios, quiet, balanced, performance or full"
-                )),
-                false,
-            ),
+            None => {
+                let names: Vec<&str> = Profile::ALL.iter().map(|p| p.name()).collect();
+                let use_one = format!("use one of {}", names.join(", "));
+                (
+                    Message::error(format!("unknown profile '{name}'; {use_one}")),
+                    false,
+                )
+            }
         },
         _ => (Message::error(format!("unknown command '{line}'")), false),
     }
@@ -313,23 +304,26 @@ mod tests {
 
     #[test]
     fn sends_the_state_on_connect_then_after_every_reading() {
-        let dir = std::env::temp_dir().join(format!("airflow-daemon-test-{}", std::process::id()));
-        let chip = dir.join("sys/hwmon3");
-        std::fs::create_dir_all(&chip).unwrap();
-        std::fs::write(chip.join("name"), "k10temp\n").unwrap();
-        std::fs::write(chip.join("temp1_label"), "Tctl\n").unwrap();
-        std::fs::write(chip.join("temp1_input"), "40000\n").unwrap();
-        std::fs::write(dir.join("airflow.toml"), "warm = 60\n").unwrap();
-        std::fs::write(dir.join("colors.toml"), "red = \"#ff0000\"\n").unwrap();
+        let dir = crate::testing::TempDir::new("daemon");
+        dir.chip(
+            "sys/hwmon3",
+            &[
+                ("name", "k10temp"),
+                ("temp1_label", "Tctl"),
+                ("temp1_input", "40000"),
+            ],
+        );
+        dir.put("airflow.toml", "warm = 60");
+        dir.put("colors.toml", "red = \"#ff0000\"");
 
-        let socket = dir.join("airflow.sock");
+        let socket = dir.path("airflow.sock");
         let listener = bind(&socket).unwrap();
         assert!(bind(&socket).is_err(), "a second daemon is refused");
         let sources = Sources {
-            hwmon: dir.join("sys"),
-            config: dir.join("airflow.toml"),
-            theme: dir.join("colors.toml"),
-            settings: dir.join("state/settings.toml"),
+            hwmon: dir.path("sys"),
+            config: dir.path("airflow.toml"),
+            theme: dir.path("colors.toml"),
+            settings: dir.path("state/settings.toml"),
         };
         std::thread::spawn(move || serve(listener, &sources, Duration::from_millis(20)));
 
@@ -361,7 +355,7 @@ mod tests {
         );
         assert!(again.read_at >= first.read_at);
 
-        std::fs::write(chip.join("temp1_input"), "71500\n").unwrap();
+        dir.put("sys/hwmon3/temp1_input", "71500");
         assert_eq!(next().cpu, Some(71.5));
 
         // No fan chip and no [control] table: airflow only reads.
@@ -385,9 +379,7 @@ mod tests {
         assert!(!ok && error.unwrap().contains("unknown profile"));
         writeln!(writer, "dance").unwrap();
         assert!(!reply().0);
-        let saved = settings::load(&dir.join("state/settings.toml"));
+        let saved = settings::load(&dir.path("state/settings.toml"));
         assert_eq!(saved.profile, Profile::Quiet);
-
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

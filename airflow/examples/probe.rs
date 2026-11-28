@@ -9,21 +9,14 @@
 use airflow::fanchip::{self, FanChip};
 use airflow::groups;
 use airflow::hwmon::{self, Kind};
+use airflow::sysfs::{self, read};
 use std::path::Path;
 use std::process::Command;
 
 fn main() {
     let root = Path::new(hwmon::ROOT);
     println!("Sensor chips under {}:", root.display());
-    let mut dirs: Vec<_> = std::fs::read_dir(root)
-        .map(|r| r.flatten().map(|e| e.path()).collect())
-        .unwrap_or_default();
-    dirs.sort_by_key(|p| {
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
-        name.trim_start_matches("hwmon")
-            .parse::<u32>()
-            .unwrap_or(u32::MAX)
-    });
+    let dirs = sysfs::hwmon_dirs(root);
     for dir in &dirs {
         let driver = read(&dir.join("name")).unwrap_or_else(|| "?".into());
         let what = match Kind::of(&driver) {
@@ -163,10 +156,4 @@ fn driver_files() {
             "doesn't have it yet (log out and back in)"
         }
     );
-}
-
-fn read(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
 }

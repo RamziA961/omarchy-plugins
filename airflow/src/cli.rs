@@ -49,6 +49,9 @@ enum Command {
     Daemon,
 }
 
+const NOT_RUNNING: &str =
+    "the airflow service isn't running. Start it with: systemctl --user start airflow";
+
 /// Parses the arguments and runs the command, as `airflow` does.
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
@@ -128,13 +131,20 @@ fn profile(name: Option<Profile>) -> ExitCode {
                 println!("{}", profile_line(&c));
                 ExitCode::SUCCESS
             }
-            None => fail(
-                "the airflow service isn't running. Start it with: systemctl --user start airflow",
-            ),
+            None => fail(NOT_RUNNING),
         };
     };
     match request(&format!("profile {}", profile.name())) {
-        Ok(()) => {
+        // The state that follows the reply has the new profile, and says
+        // whether control is off or a dry run, so nobody waits for fans
+        // that won't change.
+        Ok(Some(State {
+            control: Some(c), ..
+        })) => {
+            println!("{}", profile_line(&c));
+            ExitCode::SUCCESS
+        }
+        Ok(_) => {
             println!("Profile: {}", profile.name());
             ExitCode::SUCCESS
         }
@@ -153,30 +163,40 @@ fn profile_line(c: &ControlState) -> String {
 }
 
 /// Sends one command and waits for the service's answer to it, skipping
-/// the states every client also receives.
-fn request(line: &str) -> Result<(), String> {
-    let mut stream = UnixStream::connect(daemon::socket_path()).map_err(|_| {
-        "the airflow service isn't running. Start it with: systemctl --user start airflow"
-            .to_string()
-    })?;
+/// the states every client also receives. On success, returns the first
+/// state after the answer, which the command's effect is in: the service
+/// sends one after every reading, and takes one at once after a change.
+fn request(line: &str) -> Result<Option<State>, String> {
+    let mut stream =
+        UnixStream::connect(daemon::socket_path()).map_err(|_| NOT_RUNNING.to_string())?;
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .map_err(|e| e.to_string())?;
     writeln!(stream, "{line}").map_err(|e| e.to_string())?;
     let mut reader = BufReader::new(stream);
-    loop {
+    let mut next = || -> Result<Message, String> {
         let mut text = String::new();
         match reader.read_line(&mut text) {
-            Ok(0) => return Err("the airflow service closed the connection".into()),
-            Ok(_) => {}
-            Err(_) => return Err("the airflow service didn't answer".into()),
+            Ok(0) => Err("the airflow service closed the connection".into()),
+            Ok(_) => serde_json::from_str(text.trim())
+                .map_err(|e| format!("bad message from the service: {e}")),
+            Err(_) => Err("the airflow service didn't answer".into()),
         }
-        if let Ok(Message::Reply { ok, error }) = serde_json::from_str(text.trim()) {
-            return if ok {
-                Ok(())
-            } else {
-                Err(error.unwrap_or_else(|| "the service refused that".into()))
-            };
+    };
+    loop {
+        if let Message::Reply { ok, error } = next()? {
+            if !ok {
+                return Err(error.unwrap_or_else(|| "the service refused that".into()));
+            }
+            break;
+        }
+    }
+    loop {
+        match next() {
+            Ok(Message::State(state)) => return Ok(Some(state)),
+            Ok(_) => continue,
+            // The command was done; only the follow-up didn't come.
+            Err(_) => return Ok(None),
         }
     }
 }
@@ -283,9 +303,7 @@ fn control_table(c: &ControlState) -> String {
     for f in &c.fans {
         match (f.percent, f.why) {
             (Some(p), Some(why)) => {
-                let why = serde_json::to_value(why).ok();
-                let why = why.as_ref().and_then(|w| w.as_str()).unwrap_or("");
-                out += &format!("  {:width$}  {:>4.0}%  {why}\n", f.label, p);
+                out += &format!("  {:width$}  {:>4.0}%  {}\n", f.label, p, why.word());
             }
             _ => out += &format!("  {:width$}  BIOS\n", f.label),
         }

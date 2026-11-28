@@ -5,6 +5,7 @@
 //! a few more, so the daemon reads them and sends them with the readings.
 //! A theme switch replaces the file, so it's read again by path each time.
 
+use crate::paths;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -34,9 +35,10 @@ struct Colors {
     red: Option<String>,
 }
 
+/// Omarchy's shell reads the theme from `~/.local/state`, whatever
+/// `$XDG_STATE_HOME` says, so airflow does too.
 pub fn path() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    Path::new(&home).join(".local/state/omarchy/current/theme/colors.toml")
+    paths::home().join(".local/state/omarchy/current/theme/colors.toml")
 }
 
 pub fn load(path: &Path) -> Theme {

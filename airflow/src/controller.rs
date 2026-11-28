@@ -129,10 +129,12 @@ impl Controller {
         cpu: Option<f64>,
         gpu: Option<f64>,
     ) -> ControlState {
+        // Named as airflow shows them, whichever name the config used, as
+        // they are when driven.
         let idle = |fans: &[String]| {
             fans.iter()
                 .map(|label| FanState {
-                    label: label.clone(),
+                    label: groups::fan_name(label),
                     percent: None,
                     why: None,
                 })
@@ -227,7 +229,11 @@ impl Controller {
 
     fn log(&mut self, label: &str, d: &Decision, what: &str) {
         if worth_logging(self.logged.get(label), d) {
-            eprintln!("airflow: {what} {label} to {:.0}% ({:?})", d.percent, d.why);
+            eprintln!(
+                "airflow: {what} {label} to {:.0}% ({})",
+                d.percent,
+                d.why.word()
+            );
             self.logged.insert(label.to_string(), *d);
         }
     }
@@ -253,8 +259,12 @@ impl Controller {
             .filter(|n| !wanted.contains(n))
             .collect();
         for n in dropped {
-            let _ = chip.release(n);
-            self.held.remove(&n);
+            if let Some((ch, _)) = self.held.remove(&n) {
+                match chip.release(n) {
+                    Ok(()) => eprintln!("airflow: handed {} back to the BIOS", ch.label),
+                    Err(e) => eprintln!("airflow: couldn't hand {} back: {e}", ch.label),
+                }
+            }
         }
         let rewrite = self.rewrite_at.is_none_or(|t| Instant::now() >= t);
         for (ch, d) in decisions {
@@ -334,53 +344,7 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    struct FakeSys(PathBuf);
-
-    impl FakeSys {
-        fn new() -> FakeSys {
-            static NEXT: AtomicU32 = AtomicU32::new(0);
-            let root = std::env::temp_dir().join(format!(
-                "airflow-controller-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            let dir = root.join("hwmon10");
-            std::fs::create_dir_all(&dir).unwrap();
-            for (f, v) in [
-                ("name", "nct6687"),
-                ("fan1_label", "CPU Fan"),
-                ("fan4_label", "System Fan #2"),
-                ("fan5_label", "System Fan #3"),
-                ("fan_control_watchdog", "0"),
-            ] {
-                std::fs::write(dir.join(f), format!("{v}\n")).unwrap();
-            }
-            for n in 1..=8 {
-                std::fs::write(dir.join(format!("pwm{n}")), "67\n").unwrap();
-                std::fs::write(dir.join(format!("pwm{n}_enable")), "2\n").unwrap();
-            }
-            FakeSys(root)
-        }
-
-        fn get(&self, f: &str) -> String {
-            std::fs::read_to_string(self.0.join("hwmon10").join(f))
-                .unwrap()
-                .trim()
-                .to_string()
-        }
-
-        fn put(&self, f: &str, v: &str) {
-            std::fs::write(self.0.join("hwmon10").join(f), v).unwrap();
-        }
-    }
-
-    impl Drop for FakeSys {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::testing::FakeChip;
 
     fn config(mode: Mode) -> Control {
         Control {
@@ -392,8 +356,8 @@ mod tests {
 
     #[test]
     fn off_and_bios_write_nothing() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         for (mode, profile) in [(Mode::Off, Profile::Quiet), (Mode::On, Profile::Bios)] {
             let s = c.step(&config(mode), profile, Some(70.0), None);
             assert!(
@@ -407,8 +371,8 @@ mod tests {
 
     #[test]
     fn a_dry_run_decides_and_writes_nothing() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         let s = c.step(&config(Mode::DryRun), Profile::Balanced, Some(65.0), None);
         assert_eq!(s.fans[0].percent, Some(55.0));
         assert_eq!(s.problem, "");
@@ -426,8 +390,8 @@ mod tests {
 
     #[test]
     fn on_arms_the_timer_and_sets_only_the_listed_fans() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         let s = c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
         assert_eq!(s.problem, "");
         assert_eq!(sys.get("fan_control_watchdog"), WATCHDOG_SECS.to_string());
@@ -441,18 +405,18 @@ mod tests {
 
     #[test]
     fn takes_a_fan_again_when_the_chip_gives_it_back() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
-        sys.put("pwm4_enable", "2\n");
+        sys.put("pwm4_enable", "2");
         c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
         assert_eq!(sys.get("pwm4_enable"), "1");
     }
 
     #[test]
     fn hands_back_on_bios_off_or_leaving_the_list() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
         let mut one = config(Mode::On);
         one.fans.pop();
@@ -474,8 +438,8 @@ mod tests {
 
     #[test]
     fn no_cpu_reading_drives_the_fans_at_full() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         let s = c.step(&config(Mode::On), Profile::Quiet, None, None);
         assert_eq!(s.fans[0].why, Some(Why::NoCpu));
         assert_eq!(sys.get("pwm4"), "255");
@@ -483,8 +447,8 @@ mod tests {
 
     #[test]
     fn a_failure_lets_go_says_why_and_waits() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
         let mut bad = config(Mode::On);
         bad.fans.push("Pump".into());
@@ -538,8 +502,8 @@ mod tests {
 
     #[test]
     fn a_small_change_isnt_written_but_a_big_one_is() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
         assert_eq!(sys.get("pwm4"), "141", "55%");
         // 65.5°C wants 56%: less than WRITE_STEP away.
@@ -557,11 +521,11 @@ mod tests {
 
     #[test]
     fn a_fan_taken_back_gets_what_it_had() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
-        sys.put("pwm4_enable", "2\n");
-        sys.put("pwm4", "67\n");
+        sys.put("pwm4_enable", "2");
+        sys.put("pwm4", "67");
         c.step(&config(Mode::On), Profile::Balanced, Some(65.5), None);
         assert_eq!(
             (sys.get("pwm4_enable").as_str(), sys.get("pwm4").as_str()),
@@ -571,15 +535,15 @@ mod tests {
 
     /// Overwrites the fake chip's speed, as a chip that lost its target
     /// would show it, then takes one more reading at the same temperature.
-    fn lose_target_then_step(sys: &FakeSys, c: &mut Controller) {
-        sys.put("pwm4", "0\n");
+    fn lose_target_then_step(sys: &FakeChip, c: &mut Controller) {
+        sys.put("pwm4", "0");
         c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
     }
 
     #[test]
     fn writes_every_speed_again_after_rewrite() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
         lose_target_then_step(&sys, &mut c);
         assert_eq!(
@@ -598,8 +562,8 @@ mod tests {
 
     #[test]
     fn writes_every_speed_again_after_waking() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
         c.woke();
         lose_target_then_step(&sys, &mut c);
@@ -609,8 +573,8 @@ mod tests {
 
     #[test]
     fn a_new_profile_goes_straight_to_its_speed() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         c.step(&config(Mode::On), Profile::Full, Some(40.0), None);
         assert_eq!(sys.get("pwm4"), "255");
         let s = c.step(&config(Mode::On), Profile::Balanced, Some(40.0), None);
@@ -624,8 +588,8 @@ mod tests {
 
     #[test]
     fn slows_down_from_where_it_was() {
-        let sys = FakeSys::new();
-        let mut c = Controller::new(sys.0.clone());
+        let sys = FakeChip::new();
+        let mut c = Controller::new(sys.root());
         c.step(&config(Mode::On), Profile::Balanced, Some(75.0), None);
         // Decided 74%, a step down rather than straight to the curve, but
         // that's less than WRITE_STEP: the fan keeps 75%.

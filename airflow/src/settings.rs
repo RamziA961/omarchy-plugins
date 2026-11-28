@@ -3,6 +3,7 @@
 //! file; the config in `~/.config` is the one for editing by hand.
 
 use crate::control::Profile;
+use crate::paths;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -28,13 +29,7 @@ impl Default for Settings {
 }
 
 pub fn path() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
-        });
-    base.join("airflow/settings.toml")
+    paths::state_home().join("airflow/settings.toml")
 }
 
 /// A missing file gives the defaults, and so does a broken one, with a
@@ -69,8 +64,8 @@ mod tests {
 
     #[test]
     fn saves_atomically_and_loads_back() {
-        let dir = std::env::temp_dir().join(format!("airflow-settings-{}", std::process::id()));
-        let path = dir.join("nested/settings.toml");
+        let dir = crate::testing::TempDir::new("settings");
+        let path = dir.path("nested/settings.toml");
         assert_eq!(load(&path), Settings::default(), "missing gives BIOS");
         let s = Settings {
             profile: Profile::Quiet,
@@ -85,6 +80,5 @@ mod tests {
         assert!(!path.with_extension("toml.tmp").exists());
         std::fs::write(&path, "profile = \"loud\"").unwrap();
         assert_eq!(load(&path), Settings::default(), "broken gives BIOS");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

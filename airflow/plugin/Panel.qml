@@ -95,9 +95,8 @@ Panel {
     return null
   }
 
-  // "30%", "100% · too hot", or "BIOS".
+  // What airflow set a fan to: "30%", or "100% · too hot".
   function fanValue(f) {
-    if (isNaN(f.percent)) return strings.t("control.bios")
     var pct = strings.t("value.percent").arg(Commons.I18n.formatNumber(Math.round(f.percent)))
     return f.why === "too-hot" || f.why === "no-cpu" ? pct + " · " + strings.t("why." + f.why) : pct
   }

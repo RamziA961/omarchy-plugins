@@ -11,7 +11,8 @@
 //! `pwmN` read back right after a write shows where it is on the way,
 //! not the target. Nothing here checks a write by reading `pwmN` back.
 
-use std::io::{self, Write};
+use crate::sysfs::{self, read, write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// The only fan chip airflow drives. Others are read, never written.
@@ -21,11 +22,7 @@ const BIOS: &str = "2";
 
 /// The chip's folder under `root`, found by its driver's name.
 pub fn find(root: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(root)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .find(|d| std::fs::read_to_string(d.join("name")).is_ok_and(|n| n.trim() == DRIVER))
+    sysfs::find_chip(root, DRIVER)
 }
 
 /// One fan airflow may drive: its name as airflow shows it (`System fan 2`,
@@ -138,21 +135,6 @@ impl FanChip {
     }
 }
 
-fn read(path: &Path) -> Option<String> {
-    std::fs::read_to_string(path)
-        .ok()
-        .map(|s| s.trim().to_string())
-}
-
-/// One write, as the driver expects: the whole value at once.
-fn write(path: &Path, value: &str) -> io::Result<()> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(path)?
-        .write_all(value.as_bytes())
-}
-
 /// Opening for writing, without writing, tells whether a write would be
 /// allowed. The usual reason it isn't: the udev rule hasn't run, or this
 /// login doesn't have the airflow group yet.
@@ -173,52 +155,7 @@ pub fn writable(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// A fan chip made of plain files, removed when dropped.
-    struct FakeChip(PathBuf);
-
-    impl FakeChip {
-        fn new() -> FakeChip {
-            static NEXT: AtomicU32 = AtomicU32::new(0);
-            let root = std::env::temp_dir().join(format!(
-                "airflow-fanchip-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            let dir = root.join("hwmon10");
-            std::fs::create_dir_all(&dir).unwrap();
-            let files = [
-                ("name", DRIVER),
-                ("fan1_label", "CPU Fan"),
-                ("fan4_label", "System Fan #2"),
-                ("fan5_label", "System Fan #3"),
-                ("fan_control_watchdog", "0"),
-            ];
-            for (f, v) in files {
-                std::fs::write(dir.join(f), format!("{v}\n")).unwrap();
-            }
-            for n in 1..=8 {
-                std::fs::write(dir.join(format!("pwm{n}")), "67\n").unwrap();
-                std::fs::write(dir.join(format!("pwm{n}_enable")), "2\n").unwrap();
-            }
-            FakeChip(root)
-        }
-
-        fn dir(&self) -> PathBuf {
-            self.0.join("hwmon10")
-        }
-
-        fn get(&self, f: &str) -> String {
-            read(&self.dir().join(f)).unwrap()
-        }
-    }
-
-    impl Drop for FakeChip {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::testing::FakeChip;
 
     fn shown(raw: &str) -> String {
         raw.replace(" Fan", " fan").replace(" #", " ")
@@ -227,7 +164,7 @@ mod tests {
     #[test]
     fn finds_the_chip_by_its_driver() {
         let chip = FakeChip::new();
-        assert_eq!(find(&chip.0), Some(chip.dir()));
+        assert_eq!(find(&chip.root()), Some(chip.dir()));
         assert_eq!(find(Path::new("/nonexistent")), None);
     }
 
@@ -269,7 +206,7 @@ mod tests {
         let fc = FanChip::at(chip.dir());
         fc.set(4, 128).unwrap();
         // As after sleep, or the safety timer running out.
-        std::fs::write(chip.dir().join("pwm4_enable"), "2\n").unwrap();
+        chip.put("pwm4_enable", "2");
         assert!(!fc.is_manual(4));
         fc.set(4, 128).unwrap();
         assert_eq!(chip.get("pwm4_enable"), "1", "taken again");
@@ -304,11 +241,7 @@ mod tests {
     fn release_all_with_nothing_to_do_writes_nothing() {
         let chip = FakeChip::new();
         // Read-only files: any write would fail.
-        for f in std::fs::read_dir(chip.dir()).unwrap().flatten() {
-            let mut perms = f.metadata().unwrap().permissions();
-            perms.set_readonly(true);
-            std::fs::set_permissions(f.path(), perms).unwrap();
-        }
+        chip.read_only();
         assert_eq!(FanChip::at(chip.dir()).release_all().unwrap(), 0);
     }
 

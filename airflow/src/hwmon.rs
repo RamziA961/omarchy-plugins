@@ -10,8 +10,9 @@
 //! Labels are kept as the kernel gives them; `groups` turns them into the
 //! names people see.
 
+use crate::sysfs::{self, read, read_number};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const ROOT: &str = "/sys/class/hwmon";
 
@@ -86,18 +87,10 @@ pub fn main_temp(chips: &[Chip], kind: Kind) -> Option<f64> {
 /// Every chip worth showing, in a steady order: by kind, then by where it
 /// was found.
 pub fn read_all(root: &Path) -> Vec<Chip> {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return Vec::new();
-    };
-    let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    // hwmon10 after hwmon9, not after hwmon1.
-    dirs.sort_by_key(|p| {
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
-        name.trim_start_matches("hwmon")
-            .parse::<u32>()
-            .unwrap_or(u32::MAX)
-    });
-    let mut chips: Vec<Chip> = dirs.iter().filter_map(|d| read_chip(d)).collect();
+    let mut chips: Vec<Chip> = sysfs::hwmon_dirs(root)
+        .iter()
+        .filter_map(|d| read_chip(d))
+        .collect();
     // A CPU's built-in graphics show up as a GPU with no fan; beside a
     // graphics card, which has one, they're just noise.
     let gpu_with_fan = chips
@@ -115,7 +108,7 @@ pub fn read_all(root: &Path) -> Vec<Chip> {
 /// headers at 0 RPM, which have no fan on them. A graphics card's fan is
 /// always there, and stopping when idle is normal, so it stays at 0.
 pub fn read_chip(dir: &Path) -> Option<Chip> {
-    let driver = read_text(&dir.join("name"))?;
+    let driver = read(&dir.join("name"))?;
     let kind = Kind::of(&driver)?;
     let mut temps = Vec::new();
     let mut fans = Vec::new();
@@ -174,60 +167,18 @@ fn channels(dir: &Path, prefix: &str) -> Vec<u32> {
 }
 
 fn label(dir: &Path, prefix: &str, n: u32) -> String {
-    read_text(&dir.join(format!("{prefix}{n}_label")))
+    read(&dir.join(format!("{prefix}{n}_label")))
         .unwrap_or_else(|| format!("{}{n}", if prefix == "temp" { "Sensor " } else { "Fan " }))
-}
-
-fn read_text(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
-}
-
-/// A sensor that can't be read right now (a sleeping GPU answers with an
-/// error) is skipped rather than shown as zero.
-fn read_number(path: &Path) -> Option<i64> {
-    read_text(path)?.parse().ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// A throwaway `/sys/class/hwmon` look-alike, removed when dropped.
-    struct FakeSys(PathBuf);
-
-    impl FakeSys {
-        fn new() -> Self {
-            static NEXT: AtomicU32 = AtomicU32::new(0);
-            let dir = std::env::temp_dir().join(format!(
-                "airflow-test-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir_all(&dir).unwrap();
-            FakeSys(dir)
-        }
-
-        fn chip(&self, hwmon: &str, files: &[(&str, &str)]) {
-            let dir = self.0.join(hwmon);
-            std::fs::create_dir_all(&dir).unwrap();
-            for (name, value) in files {
-                std::fs::write(dir.join(name), format!("{value}\n")).unwrap();
-            }
-        }
-    }
-
-    impl Drop for FakeSys {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::testing::TempDir;
 
     /// The machine this was written on, roughly.
-    fn desktop() -> FakeSys {
-        let sys = FakeSys::new();
+    fn desktop() -> TempDir {
+        let sys = TempDir::new("hwmon");
         sys.chip(
             "hwmon0",
             &[
@@ -292,7 +243,7 @@ mod tests {
     #[test]
     fn finds_chips_by_driver_and_orders_them_by_kind() {
         let sys = desktop();
-        let chips = read_all(&sys.0);
+        let chips = read_all(&sys.path(""));
         let drivers: Vec<&str> = chips.iter().map(|c| c.driver.as_str()).collect();
         assert_eq!(drivers, ["k10temp", "amdgpu", "nct6687", "nvme"]);
         assert!(
@@ -304,7 +255,7 @@ mod tests {
     #[test]
     fn reads_temperatures_in_celsius_with_their_labels() {
         let sys = desktop();
-        let cpu = read_all(&sys.0)
+        let cpu = read_all(&sys.path(""))
             .into_iter()
             .find(|c| c.kind == Kind::Cpu)
             .unwrap();
@@ -321,7 +272,7 @@ mod tests {
     #[test]
     fn leaves_out_empty_headers_and_unwired_sensors() {
         let sys = desktop();
-        let board = read_all(&sys.0)
+        let board = read_all(&sys.path(""))
             .into_iter()
             .find(|c| c.kind == Kind::Board)
             .unwrap();
@@ -341,7 +292,7 @@ mod tests {
     #[test]
     fn a_graphics_card_fan_stopped_at_idle_is_still_shown() {
         let sys = desktop();
-        let gpus: Vec<Chip> = read_all(&sys.0)
+        let gpus: Vec<Chip> = read_all(&sys.path(""))
             .into_iter()
             .filter(|c| c.kind == Kind::Gpu)
             .collect();
@@ -351,7 +302,7 @@ mod tests {
 
     #[test]
     fn keeps_built_in_graphics_when_there_is_no_card() {
-        let sys = FakeSys::new();
+        let sys = TempDir::new("hwmon");
         sys.chip(
             "hwmon2",
             &[
@@ -360,7 +311,7 @@ mod tests {
                 ("temp1_label", "edge"),
             ],
         );
-        let gpus = read_all(&sys.0)
+        let gpus = read_all(&sys.path(""))
             .into_iter()
             .filter(|c| c.kind == Kind::Gpu)
             .count();
@@ -369,7 +320,7 @@ mod tests {
 
     #[test]
     fn hwmon_numbers_dont_matter() {
-        let sys = FakeSys::new();
+        let sys = TempDir::new("hwmon");
         sys.chip(
             "hwmon7",
             &[
@@ -378,13 +329,13 @@ mod tests {
                 ("temp1_label", "Tctl"),
             ],
         );
-        let chips = read_all(&sys.0);
+        let chips = read_all(&sys.path(""));
         assert_eq!(chips[0].kind, Kind::Cpu);
     }
 
     #[test]
     fn unreadable_sensors_and_missing_labels() {
-        let sys = FakeSys::new();
+        let sys = TempDir::new("hwmon");
         sys.chip(
             "hwmon0",
             &[
@@ -393,7 +344,7 @@ mod tests {
                 ("temp2_input", "35000"),
             ],
         );
-        let chip = &read_all(&sys.0)[0];
+        let chip = &read_all(&sys.path(""))[0];
         assert_eq!(
             chip.temps,
             [Temp {
@@ -406,7 +357,7 @@ mod tests {
     #[test]
     fn labels_stay_as_the_kernel_gives_them() {
         let sys = desktop();
-        let gpu = read_all(&sys.0)
+        let gpu = read_all(&sys.path(""))
             .into_iter()
             .find(|c| c.kind == Kind::Gpu)
             .unwrap();

@@ -38,6 +38,15 @@ pub enum Profile {
 }
 
 impl Profile {
+    /// Every profile, in the order the panel and the CLI show them.
+    pub const ALL: [Profile; 5] = [
+        Profile::Bios,
+        Profile::Quiet,
+        Profile::Balanced,
+        Profile::Performance,
+        Profile::Full,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             Profile::Bios => "bios",
@@ -49,15 +58,7 @@ impl Profile {
     }
 
     pub fn parse(name: &str) -> Option<Profile> {
-        [
-            Profile::Bios,
-            Profile::Quiet,
-            Profile::Balanced,
-            Profile::Performance,
-            Profile::Full,
-        ]
-        .into_iter()
-        .find(|p| p.name() == name)
+        Profile::ALL.into_iter().find(|p| p.name() == name)
     }
 
     /// Points of (°C, percent), by the hotter of the CPU and GPU. Below the
@@ -117,6 +118,18 @@ pub enum Why {
     TooHot,
     /// The Full profile.
     Full,
+}
+
+impl Why {
+    /// As the log, the panel and the CLI say it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Why::Curve => "curve",
+            Why::NoCpu => "no CPU reading",
+            Why::TooHot => "too hot",
+            Why::Full => "full",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -299,13 +312,7 @@ mod tests {
 
     #[test]
     fn profiles_round_trip_by_name() {
-        for p in [
-            Profile::Bios,
-            Profile::Quiet,
-            Profile::Balanced,
-            Profile::Performance,
-            Profile::Full,
-        ] {
+        for p in Profile::ALL {
             assert_eq!(Profile::parse(p.name()), Some(p));
         }
         assert_eq!(Profile::parse("loud"), None);
