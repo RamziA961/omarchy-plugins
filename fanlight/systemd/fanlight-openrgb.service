@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenRGB SDK server for fanlight
+Documentation=https://openrgb.org
+# fanlight talks to the lights only through this server, which holds the
+# USB and I2C devices. It runs as the user: OpenRGB's udev rules grant the
+# access, so no root is needed.
+
+[Service]
+# Headless: with --server and no --gui, OpenRGB opens no window. The
+# OpenRGB GUI can still be started later; it connects to this server.
+ExecStart=/usr/bin/openrgb --server --noautoconnect
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

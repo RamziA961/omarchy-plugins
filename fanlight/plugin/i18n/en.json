@@ -1,0 +1,24 @@
+{
+  "title": "Fan lights",
+  "status.cycling": "Cycling",
+  "status.holding": "Holding %1",
+  "status.off": "Off",
+  "status.connecting": "Connecting",
+  "power.on": "Turn the fan lights off",
+  "power.off": "Turn the fan lights on",
+  "tile.cycle": "Cycle",
+  "color.red": "Red",
+  "color.orange": "Orange",
+  "color.yellow": "Yellow",
+  "color.green": "Green",
+  "color.cyan": "Cyan",
+  "color.blue": "Blue",
+  "color.magenta": "Magenta",
+  "fade.label": "Fade time",
+  "fade.value": {
+    "one": "%1 second per color",
+    "other": "%1 seconds per color"
+  },
+  "service.down": "The fanlight service isn't running. Start it with: systemctl --user start fanlight",
+  "bar.tooltip": "Fan lights: %1"
+}

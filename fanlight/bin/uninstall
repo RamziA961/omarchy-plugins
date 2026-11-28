@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Removes what bin/install put in place. Saved settings in
+# ~/.local/state/fanlight are kept, in case fanlight comes back.
+set -euo pipefail
+
+systemctl --user disable --now fanlight.service fanlight-openrgb.service 2>/dev/null || true
+omarchy plugin disable fanlight.panel 2>/dev/null || true
+rm -f "$HOME/.local/bin/fanlight"
+rm -f "$HOME/.config/systemd/user/fanlight.service" "$HOME/.config/systemd/user/fanlight-openrgb.service"
+if [[ -f $HOME/.config/omarchy/plugins/fanlight/manifest.json ]]; then
+  rm -rf "$HOME/.config/omarchy/plugins/fanlight"
+fi
+systemctl --user daemon-reload
+echo "fanlight: removed. Settings are still in ~/.local/state/fanlight"

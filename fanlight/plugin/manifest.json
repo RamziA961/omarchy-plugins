@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "fanlight.panel",
+  "name": "Fan lights",
+  "version": "0.1.0",
+  "author": "ramzi",
+  "license": "MIT",
+  "description": "Fade your fan lights through the theme's colors, or hold one, from the bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Fan lights",
+    "description": "Cycle the fans through the theme's colors, pick one to hold, or turn them off.",
+    "category": "Hardware",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

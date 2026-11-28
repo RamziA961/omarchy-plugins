@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Builds fanlight and installs it for this user, so it needs no root:
+#   ~/.local/bin/fanlight                 the daemon and CLI
+#   ~/.config/systemd/user/               fanlight and its OpenRGB server
+#   ~/.config/omarchy/plugins/fanlight/   the bar panel
+# Run it again after any change; it replaces what it installed before.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+bin_dir="$HOME/.local/bin"
+unit_dir="$HOME/.config/systemd/user"
+plugin_dir="$HOME/.config/omarchy/plugins/fanlight"
+
+command -v cargo >/dev/null || { echo "fanlight: cargo not found; install Rust first (mise use -g rust)" >&2; exit 1; }
+command -v openrgb >/dev/null || { echo "fanlight: openrgb not found; install it with: omarchy pkg add openrgb" >&2; exit 1; }
+
+cargo build --release --locked
+cargo test --release --locked --quiet
+
+install -Dm755 target/release/fanlight "$bin_dir/fanlight"
+install -Dm644 -t "$unit_dir" systemd/fanlight.service systemd/fanlight-openrgb.service
+
+# Replace the plugin folder whole, so files removed here don't linger, but
+# only a folder that is ours.
+if [[ -e $plugin_dir && ! -f $plugin_dir/manifest.json ]]; then
+  echo "fanlight: $plugin_dir exists and isn't a fanlight plugin; leaving it alone" >&2
+  exit 1
+fi
+rm -rf "$plugin_dir"
+mkdir -p "$plugin_dir"
+cp -r plugin/. "$plugin_dir/"
+
+systemctl --user daemon-reload
+systemctl --user enable --now fanlight-openrgb.service
+systemctl --user enable fanlight.service
+systemctl --user restart fanlight.service
+
+# Put the widget beside the tray the first time; later runs leave it
+# wherever it has been moved to.
+omarchy-shell shell rescanPlugins >/dev/null
+if ! grep -q '"fanlight.panel"' "$HOME/.config/omarchy/shell.json" 2>/dev/null; then
+  omarchy plugin enable fanlight.panel --after omarchy.tray
+fi
+
+echo "fanlight: installed. $("$bin_dir/fanlight" status 2>&1 | head -1 || true)"
