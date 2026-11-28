@@ -21,6 +21,8 @@ carries it, and move what's already installed across so nothing is lost:
 
 ## Move the CLI to clap
 
+Done.
+
 `src/main.rs` parses arguments by hand. Use clap's derive API, as airflow
 does, with the CLI in its own module (`src/cli.rs`) and `main.rs` only
 calling it. Keep every command and its output as they are, `--json`

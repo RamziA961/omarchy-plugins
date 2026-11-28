@@ -166,7 +166,7 @@ panel shows the same message under the slider.
 | `src/settings.rs` | The TOML settings file |
 | `src/theme.rs` | Reading the theme's colors and Hyprland's border |
 | `src/color.rs` | Color math: blending and the vivid adjustment |
-| `src/main.rs` | The CLI |
+| `src/cli.rs` | The CLI |
 | `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, strings in `i18n/` |
 | `systemd/` | The two user services |
 
