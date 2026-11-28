@@ -6,13 +6,27 @@
 # Run it again after any change; it replaces what it installed before.
 set -euo pipefail
 
+# Run as yourself: fanlight is installed for you, and nothing here needs
+# root. Under sudo, $HOME and the user services would be root's.
+if [[ $EUID -eq 0 ]]; then
+  echo "fanlight: run this as yourself, without sudo" >&2
+  exit 1
+fi
+
 cd "$(dirname "$0")/.."
 
 bin_dir="$HOME/.local/bin"
 unit_dir="$HOME/.config/systemd/user"
 plugin_dir="$HOME/.config/omarchy/plugins/fanlight"
 
-command -v cargo >/dev/null || { echo "fanlight: cargo not found; install Rust first (mise use -g rust)" >&2; exit 1; }
+# A shell that didn't read your profile may not have Rust on its PATH.
+if ! command -v cargo >/dev/null; then
+  [[ -x $HOME/.cargo/bin/cargo ]] && PATH="$HOME/.cargo/bin:$PATH"
+fi
+if ! command -v cargo >/dev/null && command -v mise >/dev/null; then
+  eval "$(mise env -s bash)"
+fi
+command -v cargo >/dev/null || { echo "fanlight: cargo not found; install Rust first: omarchy install dev-env rust" >&2; exit 1; }
 command -v openrgb >/dev/null || { echo "fanlight: openrgb not found; install it with: omarchy pkg add openrgb" >&2; exit 1; }
 
 cargo build --release --locked
@@ -39,6 +53,13 @@ systemctl --user restart fanlight.service
 # Put the widget beside the tray the first time; later runs leave it
 # wherever it has been moved to.
 omarchy-shell shell rescanPlugins >/dev/null
+# The shell rescans in the background, so wait until it knows the plugin
+# before placing it. (A [[ ]] match, not `| grep -q`, which fails under
+# pipefail when grep stops reading early.)
+for _ in $(seq 1 20); do
+  [[ $(omarchy-shell shell listPlugins 2>/dev/null) == *'"id":"fanlight.panel"'* ]] && break
+  sleep 0.5
+done
 if ! grep -q '"fanlight.panel"' "$HOME/.config/omarchy/shell.json" 2>/dev/null; then
   omarchy plugin enable fanlight.panel --after omarchy.tray
 fi

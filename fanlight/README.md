@@ -20,14 +20,14 @@ and LED strips, and leaves keyboards, mice, RAM and GPUs alone.
 
 ## Install
 
-You need Rust and OpenRGB:
+You need Rust and OpenRGB, which Omarchy installs with:
 
 ```bash
-mise use -g rust
+omarchy install dev-env rust
 omarchy pkg add openrgb
 ```
 
-Then, from this folder:
+Then, from this folder, as yourself (not with sudo):
 
 ```bash
 bin/install

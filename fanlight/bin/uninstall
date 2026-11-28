@@ -3,6 +3,13 @@
 # ~/.local/state/fanlight are kept, in case fanlight comes back.
 set -euo pipefail
 
+# Run as yourself: fanlight is installed for you, and nothing here needs
+# root. Under sudo, $HOME and the user services would be root's.
+if [[ $EUID -eq 0 ]]; then
+  echo "fanlight: run this as yourself, without sudo" >&2
+  exit 1
+fi
+
 systemctl --user disable --now fanlight.service fanlight-openrgb.service 2>/dev/null || true
 omarchy plugin disable fanlight.panel 2>/dev/null || true
 rm -f "$HOME/.local/bin/fanlight"
