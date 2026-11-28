@@ -2,10 +2,16 @@
 //! reading, in the mode the config asks for.
 //!
 //! In `on` mode, each reading it first renews the driver's safety timer,
-//! then sets each fan whose speed changed or that the chip gave back (as
-//! after sleep). Any failure lets go of every fan, says why, and waits
-//! `RETRY` before trying again. Switching to `off` or `dry-run`, picking
-//! BIOS, or taking a fan off the list hands those fans back at once.
+//! then sets each fan whose speed moved by `WRITE_STEP` or more, whose
+//! reason changed, or that the chip gave back (as after sleep). The chip
+//! ramps fans smoothly by itself, so smaller steps add only writes. Any
+//! failure lets go of every fan, says why, and waits `RETRY` before trying
+//! again. Switching to `off` or `dry-run`, picking BIOS, or taking a fan
+//! off the list hands those fans back at once.
+//!
+//! A dry run follows the same rules, so what it logs is what `on` would
+//! write. The log gets a line when a fan's reason changes or its speed has
+//! moved `LOG_STEP` since the last line, rather than one per write.
 
 use crate::config::{Control, Mode};
 use crate::control::{self, Decision, Profile, Why};
@@ -21,6 +27,32 @@ use std::time::{Duration, Instant};
 pub const WATCHDOG_SECS: u32 = 10;
 /// How long to wait after a failure before taking the fans again.
 pub const RETRY: Duration = Duration::from_secs(30);
+/// The smallest change of speed worth writing, in percentage points.
+pub const WRITE_STEP: f64 = 2.0;
+/// How far a speed moves before the log says so again.
+pub const LOG_STEP: f64 = 10.0;
+
+/// Whether `next` is worth writing over `written`: always the first time,
+/// on a new reason (such as going to full for heat), on reaching 100%,
+/// and otherwise on a change of `WRITE_STEP` or more.
+fn worth_writing(written: Option<&Decision>, next: &Decision) -> bool {
+    match written {
+        None => true,
+        Some(w) => {
+            w.why != next.why
+                || (next.percent >= 100.0 && w.percent < 100.0)
+                || (next.percent - w.percent).abs() >= WRITE_STEP
+        }
+    }
+}
+
+/// Whether the log should mention `next`, given the last line about it.
+fn worth_logging(logged: Option<&Decision>, next: &Decision) -> bool {
+    match logged {
+        None => true,
+        Some(l) => l.why != next.why || (next.percent - l.percent).abs() >= LOG_STEP,
+    }
+}
 
 /// What airflow is doing with the fans, for the panel and `airflow sensors`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,12 +75,18 @@ pub struct FanState {
 
 pub struct Controller {
     hwmon: PathBuf,
-    /// The fans airflow has taken from the BIOS, and the 0–255 it last
-    /// wrote to each.
-    held: HashMap<u32, (Channel, u8)>,
-    /// The speed each fan was last given, live or dry, which the next
+    /// The fans airflow has taken from the BIOS, and what it last wrote
+    /// to each.
+    held: HashMap<u32, (Channel, Decision)>,
+    /// In a dry run, what each fan would have been written.
+    dry: HashMap<String, Decision>,
+    /// What the log last said about each fan.
+    logged: HashMap<String, Decision>,
+    /// The speed each fan was last decided, live or dry, which the next
     /// decision starts from.
     last: HashMap<String, f64>,
+    /// The mode at the previous reading; a new one starts the log afresh.
+    mode: Option<Mode>,
     problem: String,
     retry_at: Option<Instant>,
 }
@@ -58,7 +96,10 @@ impl Controller {
         Controller {
             hwmon,
             held: HashMap::new(),
+            dry: HashMap::new(),
+            logged: HashMap::new(),
             last: HashMap::new(),
+            mode: None,
             problem: String::new(),
             retry_at: None,
         }
@@ -81,6 +122,10 @@ impl Controller {
                 })
                 .collect::<Vec<_>>()
         };
+        if self.mode != Some(config.mode) {
+            self.logged.clear();
+            self.mode = Some(config.mode);
+        }
         let mut state = ControlState {
             mode: config.mode,
             profile,
@@ -89,13 +134,15 @@ impl Controller {
         };
         if config.mode == Mode::Off || profile == Profile::Bios || config.fans.is_empty() {
             self.let_go();
-            self.last.clear();
+            self.forget();
             self.problem.clear();
             self.retry_at = None;
             return state;
         }
         let live = config.mode == Mode::On;
-        if !live {
+        if live {
+            self.dry.clear();
+        } else {
             self.let_go();
         }
         if live && self.retry_at.is_some_and(|t| Instant::now() < t) {
@@ -126,12 +173,9 @@ impl Controller {
             }
         } else {
             for (ch, d) in &decisions {
-                let before = self.last.get(&ch.label).map(|p| control::to_pwm(*p));
-                if before != Some(control::to_pwm(d.percent)) {
-                    eprintln!(
-                        "airflow: dry run: would set {} to {:.0}% ({:?})",
-                        ch.label, d.percent, d.why
-                    );
+                if worth_writing(self.dry.get(&ch.label), d) {
+                    self.dry.insert(ch.label.clone(), *d);
+                    self.log(&ch.label, d, "dry run: would set");
                 }
             }
         }
@@ -140,15 +184,39 @@ impl Controller {
         }
         self.problem.clear();
         self.retry_at = None;
+        // What was written (or in a dry run would have been), which can
+        // trail the decision by less than WRITE_STEP.
         state.fans = decisions
-            .into_iter()
-            .map(|(ch, d)| FanState {
-                label: ch.label,
-                percent: Some(d.percent),
-                why: Some(d.why),
+            .iter()
+            .map(|(ch, d)| {
+                let shown = if live {
+                    self.held.get(&ch.n).map(|(_, w)| *w)
+                } else {
+                    self.dry.get(&ch.label).copied()
+                };
+                let shown = shown.unwrap_or(*d);
+                FanState {
+                    label: ch.label.clone(),
+                    percent: Some(shown.percent),
+                    why: Some(shown.why),
+                }
             })
             .collect();
         state
+    }
+
+    fn log(&mut self, label: &str, d: &Decision, what: &str) {
+        if worth_logging(self.logged.get(label), d) {
+            eprintln!("airflow: {what} {label} to {:.0}% ({:?})", d.percent, d.why);
+            self.logged.insert(label.to_string(), *d);
+        }
+    }
+
+    /// Drops what the next decisions would start from.
+    fn forget(&mut self) {
+        self.last.clear();
+        self.dry.clear();
+        self.logged.clear();
     }
 
     /// The live writes. The timer is renewed before anything else, so a
@@ -169,26 +237,24 @@ impl Controller {
             self.held.remove(&n);
         }
         for (ch, d) in decisions {
-            let pwm = control::to_pwm(d.percent);
-            let same = self.held.get(&ch.n).is_some_and(|(_, w)| *w == pwm);
-            if same && chip.is_manual(ch.n) {
+            let written = self.held.get(&ch.n).map(|(_, w)| *w);
+            let worth = worth_writing(written.as_ref(), d);
+            let manual = chip.is_manual(ch.n);
+            if !worth && manual {
                 continue;
             }
-            if self.held.contains_key(&ch.n) && !chip.is_manual(ch.n) {
+            if written.is_some() && !manual {
                 eprintln!(
                     "airflow: the fan chip gave {} back; taking it again",
                     ch.label
                 );
             }
-            chip.set(ch.n, pwm)
+            // Taken back without a worthwhile change: write what it had.
+            let d = if worth { *d } else { written.unwrap_or(*d) };
+            chip.set(ch.n, control::to_pwm(d.percent))
                 .map_err(|e| format!("couldn't set {}: {e}", ch.label))?;
-            if !same {
-                eprintln!(
-                    "airflow: set {} to {:.0}% ({:?})",
-                    ch.label, d.percent, d.why
-                );
-            }
-            self.held.insert(ch.n, (ch.clone(), pwm));
+            self.log(&ch.label, &d, "set");
+            self.held.insert(ch.n, (ch.clone(), d));
         }
         Ok(())
     }
@@ -199,7 +265,7 @@ impl Controller {
             eprintln!("airflow: not driving the fans: {problem}");
         }
         self.let_go();
-        self.last.clear();
+        self.forget();
         self.problem = problem.clone();
         if state.mode == Mode::On {
             self.retry_at = Some(Instant::now() + RETRY);
@@ -404,16 +470,82 @@ mod tests {
         assert!(s.problem.contains("driver"), "{}", s.problem);
     }
 
+    fn d(percent: f64, why: Why) -> Decision {
+        Decision { percent, why }
+    }
+
+    #[test]
+    fn writes_only_worthwhile_changes() {
+        let w = d(50.0, Why::Curve);
+        assert!(worth_writing(None, &w), "the first time");
+        assert!(!worth_writing(Some(&w), &d(51.0, Why::Curve)));
+        assert!(!worth_writing(Some(&w), &d(48.5, Why::Curve)));
+        assert!(worth_writing(Some(&w), &d(52.0, Why::Curve)));
+        assert!(worth_writing(Some(&w), &d(48.0, Why::Curve)));
+        assert!(
+            worth_writing(Some(&d(99.0, Why::Curve)), &d(100.0, Why::Curve)),
+            "full is written"
+        );
+        assert!(
+            worth_writing(Some(&d(100.0, Why::Curve)), &d(100.0, Why::TooHot)),
+            "a new reason is written"
+        );
+    }
+
+    #[test]
+    fn logs_only_big_moves_and_new_reasons() {
+        let l = d(30.0, Why::Curve);
+        assert!(worth_logging(None, &l));
+        assert!(!worth_logging(Some(&l), &d(39.0, Why::Curve)));
+        assert!(worth_logging(Some(&l), &d(40.0, Why::Curve)));
+        assert!(worth_logging(Some(&l), &d(30.0, Why::NoCpu)));
+    }
+
+    #[test]
+    fn a_small_change_isnt_written_but_a_big_one_is() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        assert_eq!(sys.get("pwm4"), "141", "55%");
+        // 65.5°C wants 56%: less than WRITE_STEP away.
+        let s = c.step(&config(Mode::On), Profile::Balanced, Some(65.5), None);
+        assert_eq!(sys.get("pwm4"), "141");
+        assert_eq!(
+            s.fans[0].percent,
+            Some(55.0),
+            "the state shows what was written"
+        );
+        // 67°C wants 59%.
+        c.step(&config(Mode::On), Profile::Balanced, Some(67.0), None);
+        assert_eq!(sys.get("pwm4"), "151");
+    }
+
+    #[test]
+    fn a_fan_taken_back_gets_what_it_had() {
+        let sys = FakeSys::new();
+        let mut c = Controller::new(sys.0.clone());
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.0), None);
+        sys.put("pwm4_enable", "2\n");
+        sys.put("pwm4", "67\n");
+        c.step(&config(Mode::On), Profile::Balanced, Some(65.5), None);
+        assert_eq!(
+            (sys.get("pwm4_enable").as_str(), sys.get("pwm4").as_str()),
+            ("1", "141")
+        );
+    }
+
     #[test]
     fn slows_down_from_where_it_was() {
         let sys = FakeSys::new();
         let mut c = Controller::new(sys.0.clone());
         c.step(&config(Mode::On), Profile::Balanced, Some(75.0), None);
+        // Decided 74%, a step down rather than straight to the curve, but
+        // that's less than WRITE_STEP: the fan keeps 75%.
         let s = c.step(&config(Mode::On), Profile::Balanced, Some(60.0), None);
-        assert_eq!(
-            s.fans[0].percent,
-            Some(74.0),
-            "one step down, not straight to the curve"
-        );
+        assert_eq!(s.fans[0].percent, Some(75.0));
+        // The next step, 73%, is written.
+        let s = c.step(&config(Mode::On), Profile::Balanced, Some(60.0), None);
+        assert_eq!(s.fans[0].percent, Some(73.0));
+        assert_eq!(sys.get("pwm4"), control::to_pwm(73.0).to_string());
     }
 }
