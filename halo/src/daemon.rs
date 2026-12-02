@@ -1,6 +1,6 @@
 //! The long-running side of halo: draws frames to OpenRGB and answers
-//! the bar panel and the CLI over a Unix socket. What goes over the socket
-//! is described in `protocol`.
+//! the bar panel and the CLI over a Unix socket, as `common::socket`
+//! describes. What a state holds is in `protocol`.
 
 use crate::color::Rgb;
 use crate::config;
@@ -9,12 +9,10 @@ use crate::openrgb::{self, Client, Target};
 use crate::protocol::{Message, State, Swatch};
 use crate::settings;
 use crate::theme::{self, Theme};
-use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use common::socket::{self, Server, unix_now};
+use std::io::{self, ErrorKind};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 /// Smooth to the eye; the test on real hardware held this rate easily.
@@ -33,80 +31,12 @@ const SLEPT: f64 = 5.0;
 const OPENRGB_SERVICE: &str = "halo-openrgb.service";
 /// Often enough for the bar icon to follow the fade with its own easing.
 const COLOR_PUSH: Duration = Duration::from_millis(200);
-/// Longer than any command; a client sending more is dropped.
-const MAX_LINE: u64 = 256;
+/// The state goes out at least this often, changed or not: the steady beat
+/// is how the panel tells a quiet daemon from a stuck one.
+const HEARTBEAT: Duration = Duration::from_secs(1);
 
 pub fn socket_path() -> PathBuf {
     common::paths::runtime_file("halo.sock")
-}
-
-enum Event {
-    Line(u64, String),
-    Gone(u64),
-}
-
-type Clients = Arc<Mutex<Vec<(u64, UnixStream)>>>;
-
-/// Binds the socket, refusing to start a second daemon. A socket file left
-/// by one that crashed is taken over.
-fn bind(path: &Path) -> io::Result<UnixListener> {
-    if path.exists() {
-        if UnixStream::connect(path).is_ok() {
-            return Err(io::Error::new(
-                ErrorKind::AddrInUse,
-                "halo is already running",
-            ));
-        }
-        std::fs::remove_file(path)?;
-    }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let listener = UnixListener::bind(path)?;
-    // Only this user may change their lights.
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
-}
-
-fn accept_loop(
-    listener: UnixListener,
-    clients: Clients,
-    events: Sender<Event>,
-    hello: Sender<u64>,
-) {
-    let mut next_id = 0u64;
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
-        next_id += 1;
-        let id = next_id;
-        let Ok(writer) = stream.try_clone() else {
-            continue;
-        };
-        // A client that stops reading must not stall the frames.
-        let _ = writer.set_write_timeout(Some(Duration::from_millis(200)));
-        clients.lock().unwrap().push((id, writer));
-        let _ = hello.send(id);
-        let events = events.clone();
-        std::thread::spawn(move || read_loop(id, stream, events));
-    }
-}
-
-fn read_loop(id: u64, stream: UnixStream, events: Sender<Event>) {
-    let mut reader = BufReader::new(stream);
-    loop {
-        let mut line = Vec::new();
-        match (&mut reader).take(MAX_LINE).read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) if !line.ends_with(b"\n") && line.len() as u64 >= MAX_LINE => break,
-            Ok(_) => {
-                let text = String::from_utf8_lossy(&line).trim().to_string();
-                if !text.is_empty() && events.send(Event::Line(id, text)).is_err() {
-                    break;
-                }
-            }
-        }
-    }
-    let _ = events.send(Event::Gone(id));
 }
 
 /// The connection to OpenRGB and what it was last sent.
@@ -274,6 +204,7 @@ fn state(engine: &Engine, theme: &Theme, current: Rgb, hw: &Hardware, vivid: f64
         connected: hw.client.is_some(),
         devices: hw.targets.iter().map(|t| t.name.clone()).collect(),
         problem: hw.problem.clone(),
+        read_at: unix_now(),
     }
 }
 
@@ -355,20 +286,12 @@ fn slept(with_sleep: f64, awake: f64) -> bool {
 }
 
 pub fn run() -> io::Result<()> {
-    let socket = socket_path();
-    let listener = bind(&socket)?;
+    let path = socket_path();
+    let listener = socket::bind(&path, "halo")?;
     let settings_path = settings::path();
     let config_path = config::path();
     let mut config_text = std::fs::read_to_string(&config_path).ok();
     let mut config = config::from_text(config_text.as_deref(), &config_path);
-
-    let clients: Clients = Arc::new(Mutex::new(Vec::new()));
-    let (events_tx, events) = mpsc::channel();
-    let (hello_tx, hello) = mpsc::channel();
-    {
-        let clients = clients.clone();
-        std::thread::spawn(move || accept_loop(listener, clients, events_tx, hello_tx));
-    }
 
     let start = Instant::now();
     let now = || start.elapsed().as_secs_f64();
@@ -380,7 +303,13 @@ pub fn run() -> io::Result<()> {
     let mut pushed_color = current;
     let mut color_at = Instant::now();
     let mut sleep = SleepWatch::new();
-    eprintln!("halo: listening on {}", socket.display());
+    // The first clients get this; the beat keeps it fresh.
+    let (server, commands) = Server::start(
+        listener,
+        Message::State(state(&engine, &watch.theme, current, &hw, config.vivid)).line(),
+    );
+    let mut published = Instant::now();
+    eprintln!("halo: listening on {}", path.display());
 
     loop {
         let mut dirty = false;
@@ -395,29 +324,25 @@ pub fn run() -> io::Result<()> {
 
         // Wait for a command, but never longer than the next frame needs.
         let wait = if engine.animating(now()) { FRAME } else { IDLE };
-        match next_event(&events, wait) {
-            Some(Event::Line(id, line)) => {
-                let reply = match line.as_str() {
-                    "status" => Ok(()),
-                    _ => Command::parse(&line).map(|cmd| {
-                        if engine.apply(cmd, &watch.theme, now()) {
-                            if let Err(e) = settings::save(&settings_path, &engine.settings) {
-                                eprintln!("halo: couldn't save settings: {e}");
-                            }
-                            dirty = true;
+        if let Some(socket::Command { client, line }) = next_command(&commands, wait) {
+            let reply = match line.as_str() {
+                "status" => Ok(()),
+                _ => Command::parse(&line).map(|cmd| {
+                    if engine.apply(cmd, &watch.theme, now()) {
+                        if let Err(e) = settings::save(&settings_path, &engine.settings) {
+                            eprintln!("halo: couldn't save settings: {e}");
                         }
-                    }),
-                };
-                current = engine.output(&watch.theme, now());
-                let text = match reply {
-                    Ok(()) => Message::ok(state(&engine, &watch.theme, current, &hw, config.vivid)),
-                    Err(e) => Message::error(e),
-                }
-                .line();
-                send_to(&clients, id, &text);
+                        dirty = true;
+                    }
+                }),
+            };
+            current = engine.output(&watch.theme, now());
+            let text = match reply {
+                Ok(()) => Message::ok(state(&engine, &watch.theme, current, &hw, config.vivid)),
+                Err(e) => Message::error(e),
             }
-            Some(Event::Gone(id)) => clients.lock().unwrap().retain(|(cid, _)| *cid != id),
-            None => {}
+            .line();
+            server.reply(client, &text);
         }
 
         if theme_at.elapsed() >= THEME_CHECK {
@@ -451,16 +376,11 @@ pub fn run() -> io::Result<()> {
         let led = engine.led_output(&watch.theme, t, config.vivid);
         dirty |= hw.show(led);
 
-        // New clients get the whole state right away.
-        while let Ok(id) = hello.try_recv() {
+        if dirty || published.elapsed() >= HEARTBEAT {
             let text =
                 Message::State(state(&engine, &watch.theme, current, &hw, config.vivid)).line();
-            send_to(&clients, id, &text);
-        }
-        if dirty {
-            let text =
-                Message::State(state(&engine, &watch.theme, current, &hw, config.vivid)).line();
-            broadcast(&clients, &text);
+            server.publish(text);
+            published = Instant::now();
             pushed_color = current;
         } else if current != pushed_color && color_at.elapsed() >= COLOR_PUSH {
             color_at = Instant::now();
@@ -469,38 +389,18 @@ pub fn run() -> io::Result<()> {
                 current: current.hex(),
             }
             .line();
-            broadcast(&clients, &text);
+            server.broadcast(&text);
         }
     }
 }
 
-fn next_event(events: &Receiver<Event>, wait: Duration) -> Option<Event> {
-    match events.recv_timeout(wait) {
-        Ok(e) => Some(e),
+fn next_command(commands: &Receiver<socket::Command>, wait: Duration) -> Option<socket::Command> {
+    match commands.recv_timeout(wait) {
+        Ok(c) => Some(c),
         Err(RecvTimeoutError::Timeout) => None,
-        // The accept thread holds a sender for as long as the socket lives.
+        // The server holds a sender for as long as the socket lives.
         Err(RecvTimeoutError::Disconnected) => panic!("halo: socket listener stopped"),
     }
-}
-
-fn send_line(stream: &mut UnixStream, text: &str) -> bool {
-    stream
-        .write_all(text.as_bytes())
-        .and_then(|_| stream.write_all(b"\n"))
-        .is_ok()
-}
-
-fn send_to(clients: &Clients, id: u64, text: &str) {
-    let mut clients = clients.lock().unwrap();
-    clients.retain_mut(|(cid, stream)| *cid != id || send_line(stream, text));
-}
-
-/// Sends to everyone, dropping clients that can't keep up or have gone.
-fn broadcast(clients: &Clients, text: &str) {
-    clients
-        .lock()
-        .unwrap()
-        .retain_mut(|(_, stream)| send_line(stream, text));
 }
 
 #[cfg(test)]

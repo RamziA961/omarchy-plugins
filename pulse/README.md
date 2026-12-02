@@ -138,7 +138,9 @@ flowchart LR
   from a stuck service. It uses well under 1% of one core.
 - **The bar panel** keeps one connection to the socket and never polls, and
   sends nothing back. The CLI connects, takes the first state the daemon
-  sends, and prints it. The messages are described in `src/protocol.rs`.
+  sends, and prints it. The socket works as in every plugin
+  (`common/src/socket.rs`); pulse's messages are described in
+  `src/protocol.rs`.
 - **Card names** come from the PCI ID list `lspci` uses,
   `/usr/share/hwdata/pci.ids`, read once at start.
 

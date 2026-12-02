@@ -183,10 +183,12 @@ flowchart LR
   updates many times a second. It sends 30 frames a second while the color
   moves, and nothing while it holds still.
 - **The bar panel** keeps one connection to the daemon's socket. The daemon
-  pushes its state when anything changes, and the current color five times a
-  second while fading, so the panel never polls. The CLI sends one command on
-  the same socket and prints the reply. The messages are listed in
-  `src/protocol.rs`.
+  pushes its state every second and whenever anything changes, and the
+  current color five times a second while fading, so the panel never polls;
+  the steady beat is how it tells a stuck service from a quiet one. The CLI
+  sends one command on the same socket and prints the reply. The socket
+  works as in every plugin (`common/src/socket.rs`); halo's messages are
+  listed in `src/protocol.rs`.
 
 | File | What's in it |
 |---|---|

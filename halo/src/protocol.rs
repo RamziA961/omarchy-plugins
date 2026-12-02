@@ -1,17 +1,20 @@
 //! The messages the daemon sends over its socket, one JSON object per line.
 //! The bar panel parses them in QML; the CLI reads them back with serde.
+//! When they're sent, and how replies work, is the same for every plugin:
+//! see `common::socket`.
 //!
-//! - `{"type":"state", ...}` to everyone when anything changes, and to each
-//!   client as soon as it connects;
+//! - `{"type":"state", ..., "read_at":...}` every second and whenever
+//!   anything changes;
 //! - `{"type":"reply","ok":true, ...state}` or
 //!   `{"type":"reply","ok":false,"error":"..."}` to the client that sent a
-//!   command, so the CLI knows which line answers it;
+//!   command;
 //! - `{"type":"color","current":"#rrggbb"}` a few times a second while the
-//!   color moves, for the bar icon.
+//!   color moves, for the bar icon. halo's own message.
 //!
 //! Commands go the other way as plain lines, such as `color blue`.
 
 use crate::engine::Mode;
+use common::socket::{Reply, Stamped};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,41 +42,31 @@ pub struct State {
     pub devices: Vec<String>,
     /// Why the lights can't be driven, in a sentence; empty when they can.
     pub problem: String,
+    /// When this was put together, in seconds since the Unix epoch.
+    pub read_at: f64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Reply {
-    pub ok: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    /// Present on success, so a command's answer is also the new state.
-    #[serde(flatten)]
-    pub state: Option<State>,
+impl Stamped for State {
+    fn read_at(&self) -> f64 {
+        self.read_at
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Message {
     State(State),
-    Reply(Reply),
+    Reply(Reply<State>),
     Color { current: String },
 }
 
 impl Message {
     pub fn ok(state: State) -> Message {
-        Message::Reply(Reply {
-            ok: true,
-            error: None,
-            state: Some(state),
-        })
+        Message::Reply(Reply::ok(state))
     }
 
     pub fn error(text: impl Into<String>) -> Message {
-        Message::Reply(Reply {
-            ok: false,
-            error: Some(text.into()),
-            state: None,
-        })
+        Message::Reply(Reply::error(text))
     }
 
     /// One line of JSON. Every field is a plain value or string, which
@@ -103,6 +96,7 @@ mod tests {
             connected: true,
             devices: vec!["Fan \"<img src=x>\"\n".into()],
             problem: String::new(),
+            read_at: 1_700_000_000.5,
         }
     }
 

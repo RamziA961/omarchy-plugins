@@ -8,7 +8,7 @@ use crate::gpu::{self, Card};
 use crate::history::History;
 use crate::memory::Usage;
 use crate::procs::{self, Samples};
-use crate::protocol::{self, Cpu, Gpu, Memory, State};
+use crate::protocol::{Cpu, Gpu, Memory, State};
 use common::theme::Heat;
 use std::path::PathBuf;
 
@@ -119,7 +119,7 @@ impl Sampler {
             busy: config.busy,
             maxed: config.maxed,
             theme,
-            read_at: protocol::unix_now(),
+            read_at: common::socket::unix_now(),
         }
     }
 }

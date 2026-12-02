@@ -35,12 +35,15 @@ Panel {
   property bool cursorActive: false
 
   readonly property string statusText: !fan.connected ? strings.t("status.connecting")
+    : fan.stale ? strings.t("status.stopped")
     : !fan.power ? strings.t("status.off")
     : fan.mode === "cycle" ? strings.t("status.cycling")
     : strings.t("status.holding").arg(colorName(fan.color))
 
   // Shown in place of the status when the lights can't be driven.
-  readonly property string problemText: !fan.connected ? strings.t("service.down") : fan.problem
+  readonly property string problemText: !fan.connected ? strings.t("service.down")
+    : fan.stale ? strings.t("service.stale")
+    : fan.problem
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -130,7 +133,7 @@ Panel {
     text: "󰈐"
     // The icon shows what the fans show; off reads at a glance as dimmed,
     // the way Omarchy's other bar icons show a thing turned off.
-    foreground: fan.connected && fan.power ? fan.current : Qt.darker(root.barForeground, 1.55)
+    foreground: fan.fresh && fan.power ? fan.current : Qt.darker(root.barForeground, 1.55)
     tooltipText: root.opened ? "" : strings.t("bar.tooltip").arg(root.statusText)
     onPressed: function(b) {
       if (b === Qt.RightButton) fan.togglePower()
@@ -204,8 +207,8 @@ Panel {
           columnSpacing: Style.space(8)
           rowSpacing: Style.space(10)
           readonly property real cell: (width - columnSpacing * (columns - 1)) / columns
-          opacity: fan.connected ? 1 : 0.4
-          enabled: fan.connected
+          opacity: fan.fresh ? 1 : 0.4
+          enabled: fan.fresh
 
           Repeater {
             model: root.tiles
@@ -248,7 +251,7 @@ Panel {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: "󰈐"
-      color: fan.connected && fan.power ? fan.current : root.dim
+      color: fan.fresh && fan.power ? fan.current : root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.display
       Behavior on color {
@@ -292,7 +295,7 @@ Panel {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       checked: fan.power
-      interactive: fan.connected
+      interactive: fan.fresh
       hasCursor: root.cursorActive && root.cursor === -1
       foreground: root.foreground
       onHovered: function(on) { if (on) root.hoverCursor(-1) }
@@ -400,8 +403,8 @@ Panel {
     hasCursor: root.cursorActive && root.cursor === root.sliderStop
     foreground: root.foreground
     implicitHeight: fadeColumn.implicitHeight + Style.spacing.rowPaddingX
-    opacity: fan.connected ? (fan.mode === "cycle" && fan.power ? 1 : 0.55) : 0.4
-    enabled: fan.connected
+    opacity: fan.fresh ? (fan.mode === "cycle" && fan.power ? 1 : 0.55) : 0.4
+    enabled: fan.fresh
 
     MouseArea {
       anchors.fill: parent

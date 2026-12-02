@@ -1,17 +1,20 @@
 //! The messages the daemon sends over its socket, one JSON object per line.
 //! The bar panel parses them in QML; the CLI reads them back with serde.
+//! When they're sent, and how replies work, is the same for every plugin:
+//! see `common::socket`.
 //!
-//! `{"type":"state","cpu":{...},"memory":{...},"gpus":[...],"top_cpu":[...],`
-//! `"top_memory":[...],"busy":70.0,"maxed":90.0,"theme":{...},"read_at":...}`
-//! goes to each client as soon as it connects, and to everyone after every
-//! reading, changed or not. A client that hears nothing for a few seconds
-//! knows the daemon is stuck, and `read_at` says how old a state is.
-//! Program and card names come from the system, so the panel shows them as
-//! plain text. Clients send nothing back.
+//! - `{"type":"state","cpu":{...},"memory":{...},"gpus":[...],`
+//!   `"top_cpu":[...],"top_memory":[...],"busy":70.0,"maxed":90.0,`
+//!   `"theme":{...},"read_at":...}` after every reading, once a second.
+//!   Program and card names come from the system, so the panel shows them
+//!   as plain text.
+//! - `{"type":"reply",...}` to a client that sent a command. pulse takes
+//!   one, `status`, which answers with the state.
 
 use crate::cpu::Load;
 use crate::memory::Usage;
 use crate::procs::Program;
+use common::socket::{Reply, Stamped};
 use common::theme::Heat;
 use serde::{Deserialize, Serialize};
 
@@ -63,35 +66,17 @@ pub struct Gpu {
     pub history: Vec<f64>,
 }
 
-/// Readings older than this are stale: the daemon reads every second, so
-/// three missed readings mean it's stuck.
-pub const STALE_AFTER: f64 = 3.0;
-
-impl State {
-    /// Seconds since the reading, at `now` seconds since the Unix epoch.
-    /// A reading from the future (the clock was set back) counts as fresh.
-    pub fn age(&self, now: f64) -> f64 {
-        (now - self.read_at).max(0.0)
-    }
-
-    pub fn is_stale(&self, now: f64) -> bool {
-        self.age(now) > STALE_AFTER
+impl Stamped for State {
+    fn read_at(&self) -> f64 {
+        self.read_at
     }
 }
 
-/// Wall-clock time, which the panel can compare too. A clock that jumps
-/// only makes one reading look stale, and the next one is fresh again.
-pub fn unix_now() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
-
-/// Tagged, so other kinds of message can join it without breaking clients.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Message {
     State(State),
+    Reply(Reply<State>),
 }
 
 impl Message {
@@ -174,15 +159,12 @@ mod tests {
 
     #[test]
     fn reads_back() {
-        let m = Message::State(state());
-        assert_eq!(serde_json::from_str::<Message>(&m.line()).unwrap(), m);
-    }
-
-    #[test]
-    fn a_state_goes_stale_after_three_seconds() {
-        let s = state();
-        assert!(!s.is_stale(s.read_at + STALE_AFTER));
-        assert!(s.is_stale(s.read_at + STALE_AFTER + 0.1));
-        assert!(!s.is_stale(s.read_at - 60.0), "clock set back");
+        for m in [
+            Message::State(state()),
+            Message::Reply(Reply::ok(state())),
+            Message::Reply(Reply::error("unknown command 'x'")),
+        ] {
+            assert_eq!(serde_json::from_str::<Message>(&m.line()).unwrap(), m);
+        }
     }
 }

@@ -1,56 +1,27 @@
 //! The long-running side of pulse: takes a reading once a second and sends
-//! it to the bar panel and the CLI over a Unix socket. What goes over the
-//! socket is described in `protocol`. Clients only listen.
+//! it to the bar panel and the CLI over a Unix socket, as
+//! `common::socket` describes. What a state holds is in `protocol`.
 //!
 //! Running all the time is what lets the panel show the last two minutes
 //! as soon as it opens.
 
-use crate::config::{self, Config};
-use crate::protocol::Message;
+use crate::config;
+use crate::protocol::{Message, State};
 use crate::sampler::{Sampler, Sources};
+use common::socket::{self, Command, Reply, Server};
 use common::theme::Heat;
-use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::io;
+use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 /// Often enough for the bar to follow a spike, rarely enough that reading
 /// a few hundred small files costs nothing to speak of.
 pub const TICK: Duration = Duration::from_secs(1);
-/// A client that stops reading must not hold up everyone else.
-const WRITE_TIMEOUT: Duration = Duration::from_millis(200);
 
 pub fn socket_path() -> PathBuf {
     common::paths::runtime_file("pulse.sock")
-}
-
-/// Binds the socket, refusing to start a second daemon. A socket file left
-/// by one that crashed is taken over.
-pub fn bind(path: &Path) -> io::Result<UnixListener> {
-    if path.exists() {
-        if UnixStream::connect(path).is_ok() {
-            return Err(io::Error::new(
-                ErrorKind::AddrInUse,
-                "pulse is already running",
-            ));
-        }
-        std::fs::remove_file(path)?;
-    }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let listener = UnixListener::bind(path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
-}
-
-/// The connected clients and the last state sent, which each new client
-/// gets the moment it connects.
-struct Hub {
-    latest: String,
-    clients: Vec<UnixStream>,
 }
 
 /// Where the config and theme are. Tests point these at files of their own.
@@ -69,9 +40,9 @@ impl Files {
 }
 
 pub fn run() -> io::Result<()> {
-    let socket = socket_path();
-    let listener = bind(&socket)?;
-    eprintln!("pulse: listening on {}", socket.display());
+    let path = socket_path();
+    let listener = socket::bind(&path, "pulse")?;
+    eprintln!("pulse: listening on {}", path.display());
     serve(listener, Sources::system(), &Files::system(), TICK)
 }
 
@@ -89,17 +60,21 @@ pub fn serve(
     // A percentage needs two readings; take the second a moment after the
     // first, so no client ever sees a state without one.
     std::thread::sleep(tick.min(Duration::from_millis(250)));
-    let hub = Arc::new(Mutex::new(Hub {
-        latest: reading(&mut sampler, &config, files),
-        clients: Vec::new(),
-    }));
-    {
-        let hub = hub.clone();
-        std::thread::spawn(move || accept_loop(listener, hub));
-    }
+    let mut latest = sampler.read(&config, Heat::load(&files.theme));
+    let (server, commands) = Server::start(listener, Message::State(latest.clone()).line());
     let mut next = Instant::now() + tick;
     loop {
-        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        match commands.recv_timeout(next.saturating_duration_since(Instant::now())) {
+            Ok(c) => {
+                answer(&server, &c, &latest);
+                continue;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            // The server holds a sender for as long as the socket lives.
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(io::Error::other("the socket listener stopped"));
+            }
+        }
         next += tick;
         // After a stall or sleep, start the beat again from now rather than
         // catching up with a burst of readings.
@@ -113,45 +88,28 @@ pub fn serve(
             config = config::from_text(text.as_deref(), &files.config);
             config_text = text;
         }
-        // Sent every time, changed or not: the steady beat is how clients
-        // tell a quiet machine from a stuck daemon.
-        let line = reading(&mut sampler, &config, files);
-        let mut hub = hub.lock().unwrap();
-        hub.clients.retain_mut(|c| send_line(c, &line));
-        hub.latest = line;
+        latest = sampler.read(&config, Heat::load(&files.theme));
+        server.publish(Message::State(latest.clone()).line());
     }
 }
 
-fn reading(sampler: &mut Sampler, config: &Config, files: &Files) -> String {
-    Message::State(sampler.read(config, Heat::load(&files.theme))).line()
-}
-
-fn accept_loop(listener: UnixListener, hub: Arc<Mutex<Hub>>) {
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
-        let mut hub = hub.lock().unwrap();
-        let latest = hub.latest.clone();
-        if send_line(&mut stream, &latest) {
-            hub.clients.push(stream);
-        }
-    }
-}
-
-/// A client that has gone, or can't keep up, fails here and is dropped.
-fn send_line(stream: &mut UnixStream, text: &str) -> bool {
-    stream
-        .write_all(text.as_bytes())
-        .and_then(|_| stream.write_all(b"\n"))
-        .is_ok()
+/// pulse only reports, so its one command is `status`.
+fn answer(server: &Server, c: &Command, latest: &State) {
+    let reply = match c.line.as_str() {
+        "status" => Reply::ok(latest.clone()),
+        other => Reply::error(format!(
+            "unknown command '{other}'; pulse takes only status"
+        )),
+    };
+    server.reply(c.client, &Message::Reply(reply).line());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::State;
     use crate::testing::TempDir;
     use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixStream;
 
     #[test]
     fn sends_a_state_on_connect_then_after_every_reading() {
@@ -161,8 +119,7 @@ mod tests {
         dir.put("colors.toml", "red = \"#ff0000\"");
 
         let socket = dir.path("pulse.sock");
-        let listener = bind(&socket).unwrap();
-        assert!(bind(&socket).is_err(), "a second daemon is refused");
+        let listener = socket::bind(&socket, "pulse").unwrap();
         let files = Files {
             config: dir.path("pulse.toml"),
             theme: dir.path("colors.toml"),
@@ -175,10 +132,13 @@ mod tests {
             .unwrap();
         let mut reader = BufReader::new(stream);
         let mut next = move || -> State {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            let Message::State(state) = serde_json::from_str(&line).unwrap();
-            state
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Message::State(state) = serde_json::from_str(&line).unwrap() {
+                    return state;
+                }
+            }
         };
 
         let first = next();
@@ -204,5 +164,11 @@ mod tests {
             (config::DEFAULT_BUSY, 95.0),
             "the config is read again"
         );
+
+        // `status` answers with the state; anything else is refused.
+        let (_, state) = socket::request::<State>(&socket, "pulse", "status").unwrap();
+        assert_eq!(state.gpus.len(), 1);
+        let e = socket::request::<State>(&socket, "pulse", "dance").unwrap_err();
+        assert!(e.contains("unknown command 'dance'"), "{e}");
     }
 }

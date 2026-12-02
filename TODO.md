@@ -5,22 +5,9 @@ deleted, not ticked: the git history has them.
 
 ## Sharing code between the plugins
 
-The workspace and `common` (paths, sysfs, the theme, the TOML files, test
-helpers) are in place. What's left:
+The workspace and `common` (paths, sysfs, the theme, the TOML files, the
+socket, test helpers) are in place. What's left:
 
-- **One socket behaviour for every daemon**, in `common::socket`: a
-  client gets the latest state as soon as it connects; state goes out
-  every second and on any change, stamped with `read_at`; a command gets
-  a reply to its sender only, `{ok, error}` with the new state on
-  success; a client that leaves is dropped at once; a plugin can send
-  message types of its own, such as halo's `color`. Plus the client side
-  the CLIs share: read the state, send a command and wait for the reply.
-  - halo gains the heartbeat and `read_at`, and its panel says when the
-    readings have stopped, as airflow's and pulse's do.
-  - airflow answers `profile <name>` with the state after the fans were
-    set, so its CLI stops waiting for the next state.
-  - Each daemon's end-to-end test must pass unchanged on what the panels
-    receive.
 - **Shared QML.** A `common/qml/` that each `bin/install` copies beside
   the plugin's own files, since a plugin can't import from a sibling:
   the panel frame (the bar mask, key catcher and scrolling), `Reading`,

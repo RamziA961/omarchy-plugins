@@ -8,13 +8,11 @@ use crate::daemon::{self, Sources};
 use crate::fanchip::{self, FanChip};
 use crate::groups::Group;
 use crate::hwmon;
-use crate::protocol::{self, Message, State};
+use crate::protocol::State;
 use clap::{Parser, Subcommand};
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
+use common::socket::{self, Unavailable};
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Duration;
 
 /// Watch your machine's temperatures and fan speeds.
 #[derive(Parser)]
@@ -103,23 +101,14 @@ fn current_state() -> State {
 }
 
 fn from_daemon() -> Option<State> {
-    let stream = UnixStream::connect(daemon::socket_path()).ok()?;
-    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
-    let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line).ok()?;
-    // The first line a client gets is always the state.
-    let Message::State(state) = serde_json::from_str(&line).ok()? else {
-        return None;
-    };
-    let now = protocol::unix_now();
-    if state.is_stale(now) {
-        eprintln!(
-            "airflow: the service's readings are {:.0}s old; reading the sensors directly",
-            state.age(now)
-        );
-        return None;
+    match socket::latest(&daemon::socket_path()) {
+        Ok(state) => Some(state),
+        Err(Unavailable::NotRunning) => None,
+        Err(stale) => {
+            eprintln!("airflow: {stale}; reading the sensors directly");
+            None
+        }
     }
-    Some(state)
 }
 
 /// `airflow profile`: shows the profile and mode, or sends a new profile
@@ -134,13 +123,17 @@ fn profile(name: Option<Profile>) -> ExitCode {
             None => fail(NOT_RUNNING),
         };
     };
-    match request(&format!("profile {}", profile.name())) {
-        // The state that follows the reply has the new profile, and says
-        // whether control is off or a dry run, so nobody waits for fans
-        // that won't change.
-        Ok(Some(State {
-            control: Some(c), ..
-        })) => {
+    let line = format!("profile {}", profile.name());
+    match socket::request::<State>(&daemon::socket_path(), "airflow", &line) {
+        // The reply's state has the new profile in place, and says whether
+        // control is off or a dry run, so nobody waits for fans that won't
+        // change.
+        Ok((
+            _,
+            State {
+                control: Some(c), ..
+            },
+        )) => {
             println!("{}", profile_line(&c));
             ExitCode::SUCCESS
         }
@@ -160,45 +153,6 @@ fn profile_line(c: &ControlState) -> String {
         Mode::On => "",
     };
     format!("Profile: {}{mode}", c.profile.name())
-}
-
-/// Sends one command and waits for the service's answer to it, skipping
-/// the states every client also receives. On success, returns the first
-/// state after the answer, which the command's effect is in: the service
-/// sends one after every reading, and takes one at once after a change.
-fn request(line: &str) -> Result<Option<State>, String> {
-    let mut stream =
-        UnixStream::connect(daemon::socket_path()).map_err(|_| NOT_RUNNING.to_string())?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .map_err(|e| e.to_string())?;
-    writeln!(stream, "{line}").map_err(|e| e.to_string())?;
-    let mut reader = BufReader::new(stream);
-    let mut next = || -> Result<Message, String> {
-        let mut text = String::new();
-        match reader.read_line(&mut text) {
-            Ok(0) => Err("the airflow service closed the connection".into()),
-            Ok(_) => serde_json::from_str(text.trim())
-                .map_err(|e| format!("bad message from the service: {e}")),
-            Err(_) => Err("the airflow service didn't answer".into()),
-        }
-    };
-    loop {
-        if let Message::Reply { ok, error } = next()? {
-            if !ok {
-                return Err(error.unwrap_or_else(|| "the service refused that".into()));
-            }
-            break;
-        }
-    }
-    loop {
-        match next() {
-            Ok(Message::State(state)) => return Ok(Some(state)),
-            Ok(_) => continue,
-            // The command was done; only the follow-up didn't come.
-            Err(_) => return Ok(None),
-        }
-    }
 }
 
 /// `airflow release`: hands back every fan anything drives on the fan chip

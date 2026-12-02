@@ -243,7 +243,9 @@ flowchart LR
 - **The bar panel** keeps one connection to the socket and never polls. Its
   profile buttons send `profile <name>` on the same socket. The CLI connects,
   takes the first state the daemon sends, and prints it, or sends a command
-  and waits for its reply. The messages are described in `src/protocol.rs`.
+  and prints the state its reply carries, with the fans already at the new
+  profile. The socket works as in every plugin (`common/src/socket.rs`);
+  airflow's messages are described in `src/protocol.rs`.
 - **Setting a fan** writes the nct6687 driver's files: `pwmN_enable` (1 for
   airflow, 2 for the BIOS), `pwmN` (the speed) and `fan_control_watchdog`
   (the safety timer). The udev rule lets the `airflow` group write those and

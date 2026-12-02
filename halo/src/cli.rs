@@ -7,13 +7,11 @@
 
 use crate::daemon;
 use crate::engine::{Command, Mode};
-use crate::protocol::{Message, Reply, State};
+use crate::protocol::State;
 use crate::theme;
 use clap::{CommandFactory, Parser, Subcommand};
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
+use common::socket;
 use std::process::ExitCode;
-use std::time::Duration;
 
 /// Fade your fan lights through the Omarchy theme's colors.
 #[derive(Parser)]
@@ -85,15 +83,8 @@ pub fn run() -> ExitCode {
     {
         return fail(&format!("halo: {e}"));
     }
-    match request(&line) {
-        Ok((
-            raw,
-            Reply {
-                ok: true,
-                state: Some(state),
-                ..
-            },
-        )) => {
+    match socket::request::<State>(&daemon::socket_path(), "halo", &line) {
+        Ok((raw, state)) => {
             if cli.json {
                 println!("{raw}");
             } else {
@@ -101,10 +92,6 @@ pub fn run() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Ok((_, reply)) => fail(&format!(
-            "halo: {}",
-            reply.error.as_deref().unwrap_or("the service refused that")
-        )),
         Err(e) => fail(&format!("halo: {e}")),
     }
 }
@@ -112,33 +99,6 @@ pub fn run() -> ExitCode {
 fn fail(message: &str) -> ExitCode {
     eprintln!("{message}");
     ExitCode::FAILURE
-}
-
-/// Sends one command and returns the daemon's reply to it, skipping the
-/// state and color lines every client also receives.
-fn request(line: &str) -> Result<(String, Reply), String> {
-    let path = daemon::socket_path();
-    let mut stream = UnixStream::connect(&path).map_err(|_| {
-        "the halo service isn't running. Start it with: systemctl --user start halo".to_string()
-    })?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .map_err(|e| e.to_string())?;
-    writeln!(stream, "{line}").map_err(|e| e.to_string())?;
-    let mut reader = BufReader::new(stream);
-    loop {
-        let mut text = String::new();
-        match reader.read_line(&mut text) {
-            Ok(0) => return Err("the halo service closed the connection".into()),
-            Ok(_) => {}
-            Err(_) => return Err("the halo service didn't answer".into()),
-        }
-        let message: Message = serde_json::from_str(text.trim())
-            .map_err(|e| format!("bad reply from the service: {e}"))?;
-        if let Message::Reply(reply) = message {
-            return Ok((text.trim().to_string(), reply));
-        }
-    }
 }
 
 fn summary(state: &State) -> String {
@@ -228,6 +188,7 @@ mod tests {
             connected: true,
             devices: vec!["MSI MYSTIC LIGHT".into()],
             problem: String::new(),
+            read_at: 0.0,
         };
         assert_eq!(
             summary(&s),

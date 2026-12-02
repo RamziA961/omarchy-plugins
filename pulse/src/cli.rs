@@ -4,12 +4,11 @@
 use crate::config;
 use crate::daemon;
 use crate::procs::Program;
-use crate::protocol::{self, Message, State};
+use crate::protocol::State;
 use crate::sampler::{Sampler, Sources};
 use clap::{Parser, Subcommand};
+use common::socket::{self, Unavailable};
 use common::theme::Heat;
-use std::io::{BufRead, BufReader};
-use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -85,20 +84,14 @@ fn current_state() -> State {
 }
 
 fn from_daemon() -> Option<State> {
-    let stream = UnixStream::connect(daemon::socket_path()).ok()?;
-    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
-    let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line).ok()?;
-    let Message::State(state) = serde_json::from_str(&line).ok()?;
-    let now = protocol::unix_now();
-    if state.is_stale(now) {
-        eprintln!(
-            "pulse: the service's readings are {:.0}s old; reading directly",
-            state.age(now)
-        );
-        return None;
+    match socket::latest(&daemon::socket_path()) {
+        Ok(state) => Some(state),
+        Err(Unavailable::NotRunning) => None,
+        Err(stale) => {
+            eprintln!("pulse: {stale}; reading directly");
+            None
+        }
     }
-    Some(state)
 }
 
 /// `CPU 12% · Memory 32%, 9.7 of 30.0 GiB · GPU 6%`

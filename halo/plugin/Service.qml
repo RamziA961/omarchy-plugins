@@ -3,9 +3,9 @@ import Quickshell
 import Quickshell.Io
 
 // Holds one connection to the halo daemon. The daemon pushes its whole
-// state on connect and whenever anything changes, and the current color a
-// few times a second while it fades; commands go back as plain lines on
-// the same socket. See halo's src/protocol.rs.
+// state on connect, every second and whenever anything changes, and the
+// current color a few times a second while it fades; commands go back as
+// plain lines on the same socket. See halo's src/protocol.rs.
 Item {
   id: root
 
@@ -14,9 +14,17 @@ Item {
     return runtime ? runtime + "/halo.sock" : ""
   }
 
+  // The daemon sends every second; three missed beats mean it's stuck.
+  readonly property int staleAfterMs: 3000
+
   // True once a state message has arrived on the open connection.
   property bool ready: false
   readonly property bool connected: sock.connected && ready
+  // A state to trust: the daemon is up, has spoken lately, and what it
+  // said was put together just now.
+  readonly property bool fresh: connected && !stale
+  property bool stale: false
+  property real heardAt: 0
 
   property bool power: false
   property string mode: "cycle"
@@ -47,6 +55,11 @@ Item {
     var devs = Array.isArray(state.devices) ? state.devices.map(String).slice(0, 16) : []
     if (!_same(devices, devs)) devices = devs
     problem = String(state.problem || "").slice(0, 400)
+    heardAt = Date.now()
+    // A daemon stuck mid-frame still answers new clients with its last
+    // state; its age gives that away. A clock set back reads as fresh.
+    var age = Date.now() / 1000 - Number(state.read_at)
+    stale = isFinite(age) && age * 1000 > staleAfterMs
     ready = true
   }
 
@@ -87,7 +100,10 @@ Item {
     parser: SplitParser {
       onRead: function(line) { root.receive(line) }
     }
-    onConnectedChanged: if (!connected) root.ready = false
+    onConnectedChanged: if (!connected) {
+      root.ready = false
+      root.stale = false
+    }
   }
 
   // The service can start after the shell, or restart; keep knocking.
@@ -96,5 +112,13 @@ Item {
     repeat: true
     running: !sock.connected && root.socketPath !== ""
     onTriggered: sock.connected = true
+  }
+
+  // Notices the beat stopping.
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.connected
+    onTriggered: if (Date.now() - root.heardAt > root.staleAfterMs) root.stale = true
   }
 }
