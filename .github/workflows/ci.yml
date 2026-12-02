@@ -29,7 +29,7 @@ jobs:
     name: Rust
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -46,7 +46,7 @@ jobs:
     name: Scripts and plugin files
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # shellcheck comes with the runner. -x follows each script into
       # common/install.sh, which they source.
       - name: shellcheck
@@ -65,7 +65,7 @@ jobs:
     name: Dependencies
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # Advisories, licenses, banned crates and sources, as deny.toml sets.
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
