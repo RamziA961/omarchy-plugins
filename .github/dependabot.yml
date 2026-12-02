@@ -1,0 +1,25 @@
+# Dependabot opens pull requests to update the Cargo dependencies and the
+# Actions the workflows use. They go through CI like any other pull
+# request. Updates come grouped, one pull request per kind a week, so they
+# don't pile up.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Update"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Update"

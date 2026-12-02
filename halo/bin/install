@@ -5,6 +5,7 @@
 # here needs sudo. Run it again after any change.
 set -euo pipefail
 name=halo
+# shellcheck source-path=SCRIPTDIR source=../../common/install.sh
 source "$(dirname "$0")/../../common/install.sh"
 
 refuse_root

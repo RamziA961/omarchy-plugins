@@ -3,6 +3,8 @@ name = "pulse"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
+# Installed with bin/install, never from crates.io.
+publish = false
 description = "Watch your machine's CPU, memory and GPU load from the Omarchy bar"
 
 [dependencies]
