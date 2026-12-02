@@ -7,6 +7,7 @@
 # comes back.
 set -euo pipefail
 name=airflow
+# shellcheck source-path=SCRIPTDIR source=../../common/install.sh
 source "$(dirname "$0")/../../common/install.sh"
 
 refuse_root

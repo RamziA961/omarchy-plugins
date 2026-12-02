@@ -1,0 +1,58 @@
+# Checks every pull request into main, and main itself after each merge.
+# The ruleset on main requires the jobs below to pass before a pull request
+# can merge; their names are what it lists, so rename them in both places.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  # Run it by hand from the Actions tab.
+  workflow_dispatch:
+
+# A new push to a pull request cancels the run it makes out of date.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Warnings fail the build here, as they'd only pile up otherwise.
+  RUSTFLAGS: -D warnings
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      # Keeps the compiled dependencies between runs, keyed on Cargo.lock.
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Tests
+        run: cargo test --workspace --locked
+
+  scripts:
+    name: Scripts and plugin files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # shellcheck comes with the runner. -x follows each script into
+      # common/install.sh, which they source.
+      - name: shellcheck
+        run: shellcheck -x airflow/bin/* halo/bin/* pulse/bin/* common/install.sh
+      - name: JSON files parse
+        run: |
+          for f in */plugin/manifest.json */plugin/i18n/*.json common/qml/link-i18n/*.json; do
+            jq empty "$f" || { echo "::error file=$f::not valid JSON"; exit 1; }
+          done

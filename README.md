@@ -89,6 +89,33 @@ After changing a plugin, run its `bin/install` again, then
 `omarchy-restart-shell` if its panel changed: a running panel keeps its old
 code until then.
 
+## Contributing
+
+`main` only changes through pull requests. Work on a branch, push it, and
+open a pull request into `main`:
+
+```bash
+git switch -c my-change
+# ...commit...
+git push                                    # the first push sets up the branch on GitHub
+gh pr create --fill                         # title and body from the commits
+gh pr checks --watch                        # follow CI
+gh pr merge --squash --delete-branch        # once CI passes
+```
+
+[CI](.github/workflows/ci.yml) runs on every pull request, and on `main`
+after each merge: formatting, clippy and the tests, with warnings as
+errors; shellcheck on the install scripts; and a check that the plugins'
+JSON files parse. A pull request can merge only when it passes. To run
+the same checks before pushing:
+
+```bash
+cargo fmt --all --check
+RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
+cargo test --workspace --locked
+shellcheck -x */bin/* common/install.sh
+```
+
 ## License
 
 MIT, for every plugin. See [LICENSE](LICENSE).

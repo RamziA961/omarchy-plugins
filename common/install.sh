@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # The install and uninstall steps every plugin shares. Each plugin's
 # bin/install and bin/uninstall set `name` and source this, then call the
 # steps they need in order; anything a plugin needs beyond these, such as
