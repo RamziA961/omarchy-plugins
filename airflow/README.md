@@ -225,10 +225,12 @@ red, **Warm** in the 10°C just below yellow, **Chilly** under 40°C, and
 
 ## How it works
 
-```
- bar panel (QML) ──┐                                     ┌── /sys/class/hwmon (readings)
-                   ├── Unix socket ── airflow daemon ────┤
- airflow CLI ──────┘   $XDG_RUNTIME_DIR/airflow.sock     └── nct6687 fan chip (speeds, safety timer)
+```mermaid
+flowchart LR
+    panel["Bar panel (QML)"] <-->|"$XDG_RUNTIME_DIR/airflow.sock"| daemon["airflow daemon"]
+    cli["airflow CLI"] <--> daemon
+    daemon -->|readings| hwmon["/sys/class/hwmon"]
+    daemon -->|"speeds, safety timer"| chip["nct6687 fan chip"]
 ```
 
 - **`airflow.service`** runs `airflow daemon` as your user. Once a second it
@@ -261,11 +263,9 @@ red, **Warm** in the 10°C just below yellow, **Chilly** under 40°C, and
 | `src/protocol.rs` | The JSON messages on the socket |
 | `src/config.rs` | The TOML config |
 | `src/settings.rs` | The profile picked, kept across logins |
-| `src/theme.rs` | Reading the theme's yellow and red |
 | `src/cli.rs` | The CLI |
-| `src/sysfs.rs` | Reading and writing sysfs files, and finding hwmon chips |
-| `src/paths.rs` | Where airflow keeps things: the config, state and runtime folders |
-| `src/testing.rs` | Test helpers: throwaway folders and a fake fan chip |
+| `src/testing.rs` | Test helper: a fake fan chip |
+| `../common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, test helpers |
 | `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, strings in `i18n/` |
 | `systemd/` | The user service |
 | `udev/` | The rule that lets the `airflow` group set fan speeds |
@@ -288,4 +288,4 @@ with the same keys as `en.json`. A missing string falls back to English.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](../LICENSE) at the repo's root.

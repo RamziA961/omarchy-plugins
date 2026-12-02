@@ -121,10 +121,12 @@ defaults, and the service's log says what was wrong.
 
 ## How it works
 
-```
- bar panel (QML) ──┐                                 ┌── /proc (CPU, memory, programs)
-                   ├── Unix socket ── pulse daemon ──┤
- pulse CLI ────────┘   $XDG_RUNTIME_DIR/pulse.sock   └── /sys/class/drm (graphics cards)
+```mermaid
+flowchart LR
+    panel["Bar panel (QML)"] <-->|"$XDG_RUNTIME_DIR/pulse.sock"| daemon["pulse daemon"]
+    cli["pulse CLI"] <--> daemon
+    daemon -->|"CPU, memory, programs"| proc["/proc"]
+    daemon -->|"graphics cards"| drm["/sys/class/drm"]
 ```
 
 - **`pulse.service`** runs `pulse daemon` as your user. Once a second it
@@ -151,11 +153,9 @@ defaults, and the service's log says what was wrong.
 | `src/daemon.rs` | The service: reading once a second and the socket |
 | `src/protocol.rs` | The JSON messages on the socket |
 | `src/config.rs` | The TOML config |
-| `src/theme.rs` | Reading the theme's yellow and red |
 | `src/cli.rs` | The CLI |
-| `src/sysfs.rs` | Reading sysfs files |
-| `src/paths.rs` | Where pulse keeps things: the config and runtime folders |
-| `src/testing.rs` | Test helpers: throwaway folders laid out like `/proc` and `/sys` |
+| `src/testing.rs` | Test helper: a process in a fake `/proc` |
+| `../common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, test helpers |
 | `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, `Graph.qml`, strings in `i18n/` |
 | `systemd/` | The user service |
 | `pulse.toml` | The config template `bin/install` copies |
@@ -176,4 +176,4 @@ with the same keys as `en.json`. A missing string falls back to English.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](../LICENSE) at the repo's root.

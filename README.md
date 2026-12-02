@@ -1,0 +1,94 @@
+# omarchy-plugins
+
+Bar widgets for [Omarchy](https://omarchy.org) that look after the
+machine's hardware. Each is a panel in the bar backed by a small service of
+its own, with a CLI that answers from the terminal.
+
+| Plugin | What it does |
+|---|---|
+| [**halo**](halo/) | Fades your fan lights through the Omarchy theme's colors, or holds one, through [OpenRGB](https://openrgb.org) |
+| [**airflow**](airflow/) | Your temperatures and fan speeds in the bar, and fan profiles (Quiet, Balanced, Performance, Full) for the fans you choose |
+| [**pulse**](pulse/) | How hard the machine is working: a graph of the CPU's load in the bar, and the CPU, memory, graphics cards and busiest programs in its panel |
+
+![halo's panel open under its bar icon, cycling through Tokyo Night's colors](halo/docs/screenshot.png)
+
+## Install
+
+Each plugin installs on its own, so take only the ones you want. You need
+Rust, which Omarchy installs with:
+
+```bash
+omarchy install dev-env rust
+```
+
+Then run the plugin's own install script, as yourself (not with sudo):
+
+```bash
+pulse/bin/install
+airflow/bin/install    # on MSI boards, also sets up the fan chip driver, with sudo
+halo/bin/install       # also needs OpenRGB; see halo's README
+```
+
+Each script builds and tests its plugin, installs the CLI to
+`~/.local/bin`, starts its user service, and puts the widget in the bar.
+Run it again after any change. `bin/uninstall` takes it all away and keeps
+your config. The plugins' own READMEs cover using, configuring and
+troubleshooting each.
+
+## How they're built
+
+Every plugin follows the same shape:
+
+```mermaid
+flowchart LR
+    panel["Bar panel (QML)"] <-->|"$XDG_RUNTIME_DIR/#lt;plugin#gt;.sock"| daemon["#lt;plugin#gt; daemon"]
+    cli["#lt;plugin#gt; CLI"] <--> daemon
+    daemon <--> hw["What it reads or drives:<br/>/proc, /sys, OpenRGB"]
+```
+
+- **A Rust daemon**, run by a systemd user service, does the work and sends
+  its state to every connected client as one line of JSON. The panel keeps
+  one connection open and never polls; the CLI connects, reads, and prints.
+- **The config** is `~/.config/<plugin>/<plugin>.toml`, for editing by
+  hand. The daemon picks up changes within a second. A misspelled setting
+  is reported in the service's log, and a broken file gives the defaults.
+- **What you pick in the panel** (a profile, a color) is saved in
+  `~/.local/state/<plugin>/settings.toml`, across logins.
+- **Colors follow the theme.** The daemons read the current Omarchy theme's
+  `colors.toml`, so the panels turn the theme's own yellow and red.
+
+They're kept apart on purpose: each has its own service, so one crashing
+doesn't take the others with it, and airflow's fan control answers only to
+its own process.
+
+## Layout
+
+The repo is one Cargo workspace. The plugins share what isn't their own
+through `common`.
+
+| Folder | What's in it |
+|---|---|
+| `airflow/`, `halo/`, `pulse/` | Each plugin: its Rust crate, `plugin/` (the bar panel), `systemd/`, `bin/install` and `bin/uninstall`, its config template and README |
+| `common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, and test helpers. See [its README](common/README.md) |
+| `TODO.md` | Open work for every plugin |
+
+## Develop
+
+```bash
+cargo test --workspace                      # every crate
+cargo test -p pulse                         # one plugin (or `cargo test` in its folder)
+cargo clippy --workspace --all-targets
+cargo fmt --all
+```
+
+The tests never touch real hardware: the readers and the fan chip are
+tested against folders of plain files laid out like `/proc` and `/sys`.
+Everything builds into the `target/` folder at the root.
+
+After changing a plugin, run its `bin/install` again, then
+`omarchy-restart-shell` if its panel changed: a running panel keeps its old
+code until then.
+
+## License
+
+MIT, for every plugin. See [LICENSE](LICENSE).

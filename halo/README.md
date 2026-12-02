@@ -166,10 +166,12 @@ panel shows the same message under the slider.
 
 ## How it works
 
-```
- bar panel (QML) ──┐
-                   ├── Unix socket ── halo daemon ── TCP ── OpenRGB server ── USB/I2C ── fans
- halo CLI ─────┘   $XDG_RUNTIME_DIR/halo.sock      127.0.0.1:6742
+```mermaid
+flowchart LR
+    panel["Bar panel (QML)"] <-->|"$XDG_RUNTIME_DIR/halo.sock"| daemon["halo daemon"]
+    cli["halo CLI"] <--> daemon
+    daemon -->|"TCP, 127.0.0.1:6742"| openrgb["OpenRGB server"]
+    openrgb -->|"USB / I2C"| fans["Fans"]
 ```
 
 - **`halo-openrgb.service`** runs OpenRGB's server with no window. It
@@ -194,7 +196,7 @@ panel shows the same message under the slider.
 | `src/protocol.rs` | The JSON messages on the socket |
 | `src/settings.rs` | The saved choices: power, mode, color, fade time |
 | `src/config.rs` | The TOML config: vivid, LEDs, the OpenRGB address |
-| `src/paths.rs` | Where halo keeps things: the config, state and runtime folders |
+| `../common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, test helpers |
 | `src/theme.rs` | Reading the theme's colors and Hyprland's border |
 | `src/color.rs` | Color math: blending and the vivid adjustment |
 | `src/cli.rs` | The CLI |
@@ -218,4 +220,4 @@ with the same keys as `en.json`. A missing string falls back to English.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](../LICENSE) at the repo's root.
