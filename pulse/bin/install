@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Builds pulse and installs it for this user:
+#   ~/.local/bin/pulse                 the daemon and CLI
+#   ~/.config/systemd/user/pulse.service
+#   ~/.config/omarchy/plugins/pulse/   the bar panel
+#   ~/.config/pulse/pulse.toml         the config, only if there's none
+# pulse only reads /proc and /sys, so nothing here needs sudo.
+# Run it again after any change.
+set -euo pipefail
+
+if [[ $EUID -eq 0 ]]; then
+  echo "pulse: run this as yourself, without sudo; it installs for your user" >&2
+  exit 1
+fi
+
+cd "$(dirname "$0")/.."
+
+bin_dir="$HOME/.local/bin"
+unit_dir="$HOME/.config/systemd/user"
+plugin_dir="$HOME/.config/omarchy/plugins/pulse"
+
+# A shell that didn't read your profile may not have Rust on its PATH.
+if ! command -v cargo >/dev/null; then
+  [[ -x $HOME/.cargo/bin/cargo ]] && PATH="$HOME/.cargo/bin:$PATH"
+fi
+if ! command -v cargo >/dev/null && command -v mise >/dev/null; then
+  eval "$(mise env -s bash)"
+fi
+command -v cargo >/dev/null || { echo "pulse: cargo not found; install Rust first: omarchy install dev-env rust" >&2; exit 1; }
+
+# Build and test before touching anything, so a broken build changes
+# nothing.
+cargo build --release --locked
+cargo test --release --locked --quiet
+
+# The config is the user's from here on: copy the template only when
+# there's no config yet, so reinstalling never undoes their edits.
+config_file="${XDG_CONFIG_HOME:-$HOME/.config}/pulse/pulse.toml"
+if [[ ! -e $config_file ]]; then
+  install -Dm644 pulse.toml "$config_file"
+  echo "pulse: wrote $config_file"
+fi
+
+install -Dm755 target/release/pulse "$bin_dir/pulse"
+install -Dm644 -t "$unit_dir" systemd/pulse.service
+
+# Replace the plugin folder whole, so files removed here don't linger, but
+# only a folder that is ours.
+if [[ -e $plugin_dir && ! -f $plugin_dir/manifest.json ]]; then
+  echo "pulse: $plugin_dir exists and isn't a pulse plugin; leaving it alone" >&2
+  exit 1
+fi
+rm -rf "$plugin_dir"
+mkdir -p "$plugin_dir"
+cp -r plugin/. "$plugin_dir/"
+
+systemctl --user daemon-reload
+systemctl --user enable pulse.service
+systemctl --user restart pulse.service
+
+# Put the widget beside airflow's or halo's, or the tray, the first time;
+# later runs leave it wherever it has been moved to.
+omarchy-shell shell rescanPlugins >/dev/null
+# The shell rescans in the background, so wait until it knows the plugin
+# before placing it. (A [[ ]] match, not `| grep -q`, which fails under
+# pipefail when grep stops reading early.)
+for _ in $(seq 1 20); do
+  [[ $(omarchy-shell shell listPlugins 2>/dev/null) == *'"id":"pulse.panel"'* ]] && break
+  sleep 0.5
+done
+shell_json="$HOME/.config/omarchy/shell.json"
+if ! grep -q '"pulse.panel"' "$shell_json" 2>/dev/null; then
+  after=omarchy.tray
+  for widget in halo.panel airflow.panel; do
+    grep -q "\"$widget\"" "$shell_json" 2>/dev/null && after=$widget
+  done
+  omarchy plugin enable pulse.panel --after "$after"
+fi
+
+echo "pulse: installed. $("$bin_dir/pulse" status 2>&1 | head -1 || true)"

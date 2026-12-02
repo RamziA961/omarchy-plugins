@@ -1,0 +1,8 @@
+# pulse config. Edit freely; pulse picks up changes within a second.
+# A setting left out takes its default, shown here.
+
+# The load, in percent, where the graphs turn the theme's yellow, then
+# red: the CPU's in the bar, and each graph's in the panel. Yellow has to
+# be below red.
+busy = 70
+maxed = 90

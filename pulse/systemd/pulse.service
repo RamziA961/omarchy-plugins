@@ -1,0 +1,18 @@
+[Unit]
+Description=Watch CPU, memory and GPU load for the Omarchy bar
+# Never give up restarting: systemd's default stops after 5 failures in
+# 10 seconds and would leave the bar without readings until the next
+# login. The backoff below keeps a daemon that fails at once from
+# spinning.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/bin/pulse daemon
+Restart=on-failure
+# 2s after the first failure, growing over 5 restarts to one a minute.
+RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=60
+
+[Install]
+WantedBy=default.target
