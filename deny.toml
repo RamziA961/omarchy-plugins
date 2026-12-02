@@ -1,0 +1,39 @@
+# cargo-deny's rules for the dependencies; CI checks them on every pull
+# request, and the advisories again every week (.github/workflows/).
+# Run it locally with: cargo deny check
+
+[graph]
+all-features = true
+
+# Known vulnerabilities, unmaintained crates and yanked versions, from the
+# RustSec advisory database.
+[advisories]
+version = 2
+yanked = "deny"
+# An advisory accepted on purpose goes here, with the reason:
+# { id = "RUSTSEC-0000-0000", reason = "..." }
+ignore = []
+
+# Licenses a dependency may use: permissive ones that sit fine beside this
+# repo's MIT license.
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The workspace's own crates aren't published.
+ignore = true
+
+[bans]
+# Two versions of one crate only cost build time; worth knowing, not
+# failing for.
+multiple-versions = "warn"
+wildcards = "deny"
+# The workspace's own crates depend on each other by path.
+allow-wildcard-paths = true
+
+# Crates come from crates.io only.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

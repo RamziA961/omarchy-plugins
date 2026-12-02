@@ -104,16 +104,29 @@ gh pr merge --squash --delete-branch        # once CI passes
 ```
 
 [CI](.github/workflows/ci.yml) runs on every pull request, and on `main`
-after each merge: formatting, clippy and the tests, with warnings as
-errors; shellcheck on the install scripts; and a check that the plugins'
-JSON files parse. A pull request can merge only when it passes. To run
-the same checks before pushing:
+after each merge:
+
+- formatting, clippy and the tests, with warnings as errors;
+- shellcheck on the install scripts, a check that the plugins' JSON files
+  parse, and one that every string the panels ask for is in their
+  translation catalog, and every catalog string is used;
+- `cargo-deny` on the dependencies: known vulnerabilities, yanked
+  versions, licenses and sources, as [deny.toml](deny.toml) sets.
+
+A pull request can merge only when it passes. The advisories are also
+checked every Monday, since a new one can name a dependency without
+anything changing here, and Dependabot opens a pull request each week
+with any updates to the Cargo dependencies and the workflows' actions.
+
+To run the same checks before pushing:
 
 ```bash
 cargo fmt --all --check
 RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked
 shellcheck -x */bin/* common/install.sh
+python3 .github/scripts/check-strings.py
+cargo deny check                            # after: cargo install cargo-deny
 ```
 
 ## License

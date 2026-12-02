@@ -56,3 +56,17 @@ jobs:
           for f in */plugin/manifest.json */plugin/i18n/*.json common/qml/link-i18n/*.json; do
             jq empty "$f" || { echo "::error file=$f::not valid JSON"; exit 1; }
           done
+      # Every string the panels ask for is in their catalog, and every
+      # catalog string is used.
+      - name: Translation strings
+        run: python3 .github/scripts/check-strings.py
+
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # Advisories, licenses, banned crates and sources, as deny.toml sets.
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
