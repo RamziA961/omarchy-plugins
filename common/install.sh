@@ -20,6 +20,8 @@ bin_dir="$HOME/.local/bin"
 unit_dir="$HOME/.config/systemd/user"
 panel_dir="$HOME/.config/omarchy/plugins/$name"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+# For the scripts that source this, to say where settings are kept.
+# shellcheck disable=SC2034
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 
 say() { echo "$name: $*"; }
@@ -116,12 +118,11 @@ installed() {
   say "installed. $("$bin_dir/$name" status 2>&1 | head -1 || true)"
 }
 
-# Takes out what the steps above put in: the services named (the plugin's
-# own by default), the widget, the binary and the panel. The config and
+# Takes out what the steps above put in: the services named, the widget,
+# the binary and the panel. The config and
 # saved state stay, in case the plugin comes back.
 remove_user_parts() {
   local units=("$@")
-  [[ ${#units[@]} -gt 0 ]] || units=("$name.service")
   systemctl --user disable --now "${units[@]}" 2>/dev/null || true
   omarchy plugin disable "$name.panel" 2>/dev/null || true
   rm -f "$bin_dir/$name"

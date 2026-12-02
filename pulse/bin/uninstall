@@ -7,5 +7,5 @@ name=pulse
 source "$(dirname "$0")/../../common/install.sh"
 
 refuse_root
-remove_user_parts
+remove_user_parts pulse.service
 say "removed. Your config is still in $config_home/pulse"
