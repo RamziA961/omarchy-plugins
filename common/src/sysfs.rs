@@ -1,5 +1,5 @@
-//! Reading and writing the kernel's sysfs files, as `hwmon` and `fanchip`
-//! both do: one small value per file, written in one go.
+//! Reading and writing the kernel's sysfs files: one small value per file,
+//! written in one go.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -50,6 +50,15 @@ pub fn find_chip(root: &Path, driver: &str) -> Option<PathBuf> {
         .find(|d| read(&d.join("name")).as_deref() == Some(driver))
 }
 
+/// The first `hwmonN` folder under `dir`, as a device's own `hwmon` folder
+/// holds; a graphics card has one.
+pub fn first_hwmon(dir: &Path) -> Option<PathBuf> {
+    hwmon_dirs(dir).into_iter().find(|d| {
+        d.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("hwmon"))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,5 +103,16 @@ mod tests {
         );
         assert_eq!(find_chip(&dir.path(""), "it87"), None);
         assert!(hwmon_dirs(Path::new("/nonexistent")).is_empty());
+    }
+
+    #[test]
+    fn finds_a_devices_hwmon_folder() {
+        let dir = TempDir::new("sysfs");
+        dir.put("hwmon/hwmon4/name", "amdgpu");
+        assert_eq!(
+            first_hwmon(&dir.path("hwmon")),
+            Some(dir.path("hwmon/hwmon4"))
+        );
+        assert_eq!(first_hwmon(&dir.path("missing")), None);
     }
 }

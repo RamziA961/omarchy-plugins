@@ -6,7 +6,6 @@ use crate::color::Rgb;
 use crate::config;
 use crate::engine::{Command, Engine};
 use crate::openrgb::{self, Client, Target};
-use crate::paths;
 use crate::protocol::{Message, State, Swatch};
 use crate::settings;
 use crate::theme::{self, Theme};
@@ -38,7 +37,7 @@ const COLOR_PUSH: Duration = Duration::from_millis(200);
 const MAX_LINE: u64 = 256;
 
 pub fn socket_path() -> PathBuf {
-    paths::runtime_file("halo.sock")
+    common::paths::runtime_file("halo.sock")
 }
 
 enum Event {
@@ -373,7 +372,7 @@ pub fn run() -> io::Result<()> {
 
     let start = Instant::now();
     let now = || start.elapsed().as_secs_f64();
-    let mut watch = ThemeWatch::new(theme::colors_path());
+    let mut watch = ThemeWatch::new(common::theme::path());
     let mut engine = Engine::new(settings::load(&settings_path), &watch.theme, now());
     let mut hw = Hardware::new(config.openrgb.clone(), config.leds);
     let mut current = engine.output(&watch.theme, now());

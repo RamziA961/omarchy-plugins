@@ -23,7 +23,7 @@ use crate::controller::ControlState;
 use crate::feel::Feel;
 use crate::groups::{self, Group};
 use crate::hwmon::{self, Chip, Kind};
-use crate::theme::Theme;
+use common::theme::Heat;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -40,7 +40,7 @@ pub struct State {
     pub warm: f64,
     pub hot: f64,
     /// The theme's yellow and red, which the shell doesn't offer itself.
-    pub theme: Theme,
+    pub theme: Heat,
     /// When the sensors were read, in seconds since the Unix epoch.
     pub read_at: f64,
     pub control: Option<ControlState>,
@@ -52,7 +52,7 @@ pub const STALE_AFTER: f64 = 3.0;
 
 impl State {
     /// A state read just now.
-    pub fn new(chips: &[Chip], config: &Config, theme: Theme) -> State {
+    pub fn new(chips: &[Chip], config: &Config, theme: Heat) -> State {
         let cpu = hwmon::main_temp(chips, Kind::Cpu);
         State {
             cpu,
@@ -139,7 +139,7 @@ mod tests {
                 }],
             }],
             &Config::default(),
-            Theme::default(),
+            Heat::default(),
         )
     }
 

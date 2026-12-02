@@ -9,7 +9,7 @@
 use airflow::fanchip::{self, FanChip};
 use airflow::groups;
 use airflow::hwmon::{self, Kind};
-use airflow::sysfs::{self, read};
+use common::sysfs::{self, read};
 use std::path::Path;
 use std::process::Command;
 

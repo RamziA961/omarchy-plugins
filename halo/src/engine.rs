@@ -5,7 +5,8 @@
 
 use crate::color::{self, BLACK, Rgb};
 use crate::theme::{self, Theme};
-use serde::{Deserialize, Deserializer, Serialize};
+use common::toml_file::{Sanitize, whole_or_fraction};
+use serde::{Deserialize, Serialize};
 
 pub const MIN_INTERVAL: f64 = 1.0;
 pub const MAX_INTERVAL: f64 = 60.0;
@@ -40,21 +41,6 @@ pub struct Settings {
     pub interval: f64,
 }
 
-/// Takes `8` as well as `8.0`. TOML keeps integers and floats apart, and a
-/// hand edit that writes a whole number shouldn't throw the file away.
-fn whole_or_fraction<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Number {
-        Float(f64),
-        Int(i64),
-    }
-    Ok(match Number::deserialize(d)? {
-        Number::Float(f) => f,
-        Number::Int(i) => i as f64,
-    })
-}
-
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -66,10 +52,10 @@ impl Default for Settings {
     }
 }
 
-impl Settings {
+impl Sanitize for Settings {
     /// Puts back the default for any value out of range. serde checks
     /// types, not ranges, and a hand edit should never leave the fans dark.
-    pub fn sanitized(self) -> Settings {
+    fn sanitized(self) -> Settings {
         let d = Settings::default();
         Settings {
             color: if theme::NAMES.contains(&self.color.as_str()) {

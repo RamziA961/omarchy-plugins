@@ -12,7 +12,7 @@
 use crate::cpu::Load;
 use crate::memory::Usage;
 use crate::procs::Program;
-use crate::theme::Theme;
+use common::theme::Heat;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,7 +29,7 @@ pub struct State {
     pub busy: f64,
     pub maxed: f64,
     /// The theme's yellow and red, which the shell doesn't offer itself.
-    pub theme: Theme,
+    pub theme: Heat,
     /// When this was read, in seconds since the Unix epoch.
     pub read_at: f64,
 }
@@ -147,7 +147,7 @@ mod tests {
             top_memory: vec![],
             busy: 70.0,
             maxed: 90.0,
-            theme: Theme::default(),
+            theme: Heat::default(),
             read_at: 1_700_000_000.25,
         }
     }

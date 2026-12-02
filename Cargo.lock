@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "airflow"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "common",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -99,6 +110,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 
 [[package]]
+name = "common"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -109,6 +128,7 @@ name = "halo"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "common",
  "serde",
  "serde_json",
  "toml",
@@ -167,6 +187,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "pulse"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "common",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

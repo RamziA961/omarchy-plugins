@@ -1,0 +1,23 @@
+# The plugins in this repo, built together. Each is still its own binary,
+# service and install; `common` holds what they share.
+[workspace]
+members = ["common", "airflow", "halo", "pulse"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+
+# One version of each for every plugin. clap for the CLIs, serde for the
+# JSON the bar panels and CLIs read and for the TOML config and state files.
+[workspace.dependencies]
+common = { path = "common" }
+clap = { version = "4.6.10", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.2.3"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

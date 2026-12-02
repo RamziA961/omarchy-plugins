@@ -1,66 +1,9 @@
-//! Helpers the tests share: throwaway folders, and a fake fan chip made of
-//! plain files laid out like `/sys/class/hwmon`. Nothing here touches real
-//! hardware. Only built for tests.
+//! airflow's own test helper: a fake fan chip made of plain files laid out
+//! like `/sys/class/hwmon`. The throwaway folders themselves come from
+//! `common`. Nothing here touches real hardware. Only built for tests.
 
+pub use common::testing::TempDir;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
-
-/// A folder of its own under the system's temp folder, removed when
-/// dropped. `tag` only makes a leftover easy to trace.
-pub struct TempDir(PathBuf);
-
-impl TempDir {
-    pub fn new(tag: &str) -> TempDir {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "airflow-{tag}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        TempDir(dir)
-    }
-
-    /// A path inside the folder; "" for the folder itself.
-    pub fn path(&self, rel: &str) -> PathBuf {
-        if rel.is_empty() {
-            self.0.clone()
-        } else {
-            self.0.join(rel)
-        }
-    }
-
-    /// Writes `value` and a newline, as sysfs reads back, making any
-    /// folders on the way.
-    pub fn put(&self, rel: &str, value: &str) {
-        let path = self.path(rel);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).unwrap();
-        }
-        std::fs::write(path, format!("{value}\n")).unwrap();
-    }
-
-    /// The file's value, trimmed.
-    pub fn get(&self, rel: &str) -> String {
-        std::fs::read_to_string(self.path(rel))
-            .unwrap()
-            .trim()
-            .to_string()
-    }
-
-    /// Writes each `(file, value)` into folder `dir`.
-    pub fn chip(&self, dir: &str, files: &[(&str, &str)]) {
-        for (name, value) in files {
-            self.put(&format!("{dir}/{name}"), value);
-        }
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// The machine airflow was written on: an nct6687 fan chip at `hwmon10`
 /// with the CPU fan on header 1 and case fans on 4 and 5, every header on
@@ -70,7 +13,7 @@ pub struct FakeChip(pub TempDir);
 impl FakeChip {
     pub fn new() -> FakeChip {
         let sys = TempDir::new("fanchip");
-        sys.chip(
+        sys.files(
             "hwmon10",
             &[
                 ("name", "nct6687"),

@@ -131,7 +131,7 @@ if [[ ! -e $config_file ]]; then
   echo "airflow: wrote $config_file"
 fi
 
-install -Dm755 target/release/airflow "$bin_dir/airflow"
+install -Dm755 ../target/release/airflow "$bin_dir/airflow"
 install -Dm644 -t "$unit_dir" systemd/airflow.service
 
 # Replace the plugin folder whole, so files removed here don't linger, but

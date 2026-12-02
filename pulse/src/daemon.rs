@@ -6,10 +6,9 @@
 //! as soon as it opens.
 
 use crate::config::{self, Config};
-use crate::paths;
 use crate::protocol::Message;
 use crate::sampler::{Sampler, Sources};
-use crate::theme;
+use common::theme::Heat;
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -24,7 +23,7 @@ pub const TICK: Duration = Duration::from_secs(1);
 const WRITE_TIMEOUT: Duration = Duration::from_millis(200);
 
 pub fn socket_path() -> PathBuf {
-    paths::runtime_file("pulse.sock")
+    common::paths::runtime_file("pulse.sock")
 }
 
 /// Binds the socket, refusing to start a second daemon. A socket file left
@@ -64,7 +63,7 @@ impl Files {
     pub fn system() -> Files {
         Files {
             config: config::path(),
-            theme: theme::path(),
+            theme: common::theme::path(),
         }
     }
 }
@@ -124,7 +123,7 @@ pub fn serve(
 }
 
 fn reading(sampler: &mut Sampler, config: &Config, files: &Files) -> String {
-    Message::State(sampler.read(config, theme::load(&files.theme))).line()
+    Message::State(sampler.read(config, Heat::load(&files.theme))).line()
 }
 
 fn accept_loop(listener: UnixListener, hub: Arc<Mutex<Hub>>) {

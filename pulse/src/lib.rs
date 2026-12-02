@@ -1,4 +1,5 @@
-//! pulse: CPU, memory and GPU load in the Omarchy bar.
+//! pulse: CPU, memory and GPU load in the Omarchy bar. Paths, sysfs, the
+//! theme and the TOML files come from `common`.
 
 pub mod cli;
 pub mod config;
@@ -7,11 +8,8 @@ pub mod daemon;
 pub mod gpu;
 pub mod history;
 pub mod memory;
-pub mod paths;
 pub mod procs;
 pub mod protocol;
 pub mod sampler;
-pub mod sysfs;
 #[cfg(test)]
 mod testing;
-pub mod theme;

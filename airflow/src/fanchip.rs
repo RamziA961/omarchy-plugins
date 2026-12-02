@@ -11,7 +11,7 @@
 //! `pwmN` read back right after a write shows where it is on the way,
 //! not the target. Nothing here checks a write by reading `pwmN` back.
 
-use crate::sysfs::{self, read, write};
+use common::sysfs::{self, read, write};
 use std::io;
 use std::path::{Path, PathBuf};
 

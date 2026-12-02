@@ -119,8 +119,7 @@ fn fail(message: &str) -> ExitCode {
 fn request(line: &str) -> Result<(String, Reply), String> {
     let path = daemon::socket_path();
     let mut stream = UnixStream::connect(&path).map_err(|_| {
-        "the halo service isn't running. Start it with: systemctl --user start halo"
-            .to_string()
+        "the halo service isn't running. Start it with: systemctl --user start halo".to_string()
     })?;
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))

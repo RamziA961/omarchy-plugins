@@ -1,4 +1,4 @@
-//! Where airflow keeps things: the folders the XDG base directory spec
+//! Where the plugins keep things: the folders the XDG base directory spec
 //! names, falling back to their usual places under `$HOME` when a variable
 //! is unset or empty.
 
@@ -14,13 +14,13 @@ pub fn config_home() -> PathBuf {
 }
 
 /// `$XDG_STATE_HOME`, or `~/.local/state`: files programs keep for
-/// themselves, such as airflow's saved profile and Omarchy's theme.
+/// themselves, such as a saved profile or color.
 pub fn state_home() -> PathBuf {
     xdg("XDG_STATE_HOME").unwrap_or_else(|| home().join(".local/state"))
 }
 
 /// `$XDG_RUNTIME_DIR`, or a per-user name in the system's temp folder:
-/// where the socket lives.
+/// where sockets live.
 pub fn runtime_file(name: &str) -> PathBuf {
     match xdg("XDG_RUNTIME_DIR") {
         Some(dir) => dir.join(name),

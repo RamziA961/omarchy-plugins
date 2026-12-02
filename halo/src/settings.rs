@@ -1,8 +1,8 @@
 //! Keeps the user's choice across logins in a small TOML file.
 
 use crate::engine::Settings;
-use crate::paths;
-use std::io::{self, Write};
+use common::toml_file;
+use std::io;
 use std::path::{Path, PathBuf};
 
 const HEADER: &str = "\
@@ -11,42 +11,28 @@ const HEADER: &str = "\
 ";
 
 pub fn path() -> PathBuf {
-    paths::state_home().join("halo/settings.toml")
+    common::paths::state_home().join("halo/settings.toml")
 }
 
 /// Reads saved settings. A missing file gives the defaults. A file that
 /// isn't valid TOML gives the defaults too, with a warning, rather than
 /// leaving the fans dark; the next change overwrites it.
 pub fn load(path: &Path) -> Settings {
-    match std::fs::read_to_string(path) {
-        Ok(text) => parse(&text).unwrap_or_else(|e| {
-            eprintln!("halo: ignoring {}: {e}", path.display());
-            Settings::default()
-        }),
-        Err(_) => Settings::default(),
-    }
+    toml_file::load("halo", path)
 }
 
 pub fn parse(text: &str) -> Result<Settings, toml::de::Error> {
-    toml::from_str::<Settings>(text).map(Settings::sanitized)
+    toml_file::parse(text)
 }
 
 pub fn format(s: &Settings) -> String {
-    // Settings is a flat struct of plain values, which TOML always holds.
-    HEADER.to_string() + &toml::to_string(s).expect("settings serialize to TOML")
+    toml_file::format(HEADER, s)
 }
 
-/// Writes beside the file and renames over it, so a crash or full disk
-/// mid-write leaves the old settings rather than half a file.
+/// Written whole and renamed into place, so a crash mid-write leaves the
+/// old settings.
 pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("toml.tmp");
-    let mut file = std::fs::File::create(&tmp)?;
-    file.write_all(format(s).as_bytes())?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path)
+    toml_file::save(path, HEADER, s)
 }
 
 #[cfg(test)]
@@ -85,19 +71,16 @@ mod tests {
     }
 
     #[test]
-    fn saves_atomically_and_loads_back() {
-        let dir = std::env::temp_dir().join(format!("halo-test-{}", std::process::id()));
-        let path = dir.join("nested/settings.toml");
+    fn saves_and_loads_back() {
+        let dir = common::testing::TempDir::new("halo-settings");
+        let path = dir.path("nested/settings.toml");
         let s = Settings {
             color: "green".into(),
             ..Settings::default()
         };
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
-        assert!(!path.with_extension("toml.tmp").exists());
         std::fs::write(&path, "not = [valid").unwrap();
-        assert_eq!(load(&path), Settings::default());
-        std::fs::remove_dir_all(dir).unwrap();
         assert_eq!(load(&path), Settings::default());
     }
 }

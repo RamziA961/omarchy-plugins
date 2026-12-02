@@ -41,7 +41,7 @@ if [[ ! -e $config_file ]]; then
   echo "pulse: wrote $config_file"
 fi
 
-install -Dm755 target/release/pulse "$bin_dir/pulse"
+install -Dm755 ../target/release/pulse "$bin_dir/pulse"
 install -Dm644 -t "$unit_dir" systemd/pulse.service
 
 # Replace the plugin folder whole, so files removed here don't linger, but

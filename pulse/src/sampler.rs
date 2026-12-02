@@ -9,7 +9,7 @@ use crate::history::History;
 use crate::memory::Usage;
 use crate::procs::{self, Samples};
 use crate::protocol::{self, Cpu, Gpu, Memory, State};
-use crate::theme::Theme;
+use common::theme::Heat;
 use std::path::PathBuf;
 
 /// Where readings come from. Tests point these at folders of their own.
@@ -59,7 +59,7 @@ impl Sampler {
     }
 
     /// Everything now, measured since the last reading.
-    pub fn read(&mut self, config: &Config, theme: Theme) -> State {
+    pub fn read(&mut self, config: &Config, theme: Heat) -> State {
         let proc = &self.sources.proc;
         let now = Snapshot::read(&proc.join("stat"));
         let ((percent, cores), elapsed) = match (&now, &self.cpu) {
@@ -127,7 +127,7 @@ impl Sampler {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::testing::TempDir;
+    use crate::testing::{FakeProc, TempDir};
 
     /// A machine of two cores, one program and one graphics card.
     pub fn machine(dir: &TempDir) -> Sources {
@@ -158,7 +158,7 @@ pub(crate) mod tests {
             "cpu 50 0 0 150 0 0 0 0\ncpu0 40 0 0 60 0 0 0 0\ncpu1 10 0 0 90 0 0 0 0",
         );
         dir.process("proc", 10, "cargo", 25, 25);
-        let state = s.read(&Config::default(), Theme::default());
+        let state = s.read(&Config::default(), Heat::default());
         assert_eq!(state.cpu.percent, Some(50.0));
         assert_eq!(state.cpu.cores, [80.0, 20.0]);
         assert_eq!(state.cpu.history, [50.0]);
@@ -175,7 +175,7 @@ pub(crate) mod tests {
 
         // Nothing changed: no time passed, so no CPU figure, but memory and
         // the card still add to their graphs.
-        let state = s.read(&Config::default(), Theme::default());
+        let state = s.read(&Config::default(), Heat::default());
         assert_eq!(state.cpu.percent, None);
         assert_eq!(state.cpu.history.len(), 1);
         assert_eq!(state.memory.unwrap().history.len(), 2);
@@ -191,7 +191,7 @@ pub(crate) mod tests {
             drm: dir.path("drm"),
             pci_ids: dir.path("pci.ids"),
         });
-        let state = s.read(&Config::default(), Theme::default());
+        let state = s.read(&Config::default(), Heat::default());
         assert_eq!(state.cpu, Cpu::default());
         assert!(state.memory.is_none() && state.gpus.is_empty());
     }

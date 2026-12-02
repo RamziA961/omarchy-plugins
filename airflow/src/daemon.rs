@@ -7,10 +7,9 @@ use crate::config::{self, Config};
 use crate::control::Profile;
 use crate::controller::Controller;
 use crate::hwmon;
-use crate::paths;
 use crate::protocol::{Message, State};
 use crate::settings::{self, Settings};
-use crate::theme;
+use common::theme::Heat;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -68,7 +67,7 @@ fn slept(with_sleep: f64, awake: f64) -> bool {
 }
 
 pub fn socket_path() -> PathBuf {
-    paths::runtime_file("airflow.sock")
+    common::paths::runtime_file("airflow.sock")
 }
 
 /// Binds the socket, refusing to start a second daemon. A socket file left
@@ -122,7 +121,7 @@ impl Sources {
         Sources {
             hwmon: PathBuf::from(hwmon::ROOT),
             config: config::path(),
-            theme: theme::path(),
+            theme: common::theme::path(),
             settings: settings::path(),
         }
     }
@@ -133,7 +132,7 @@ impl Sources {
         State::new(
             &hwmon::read_all(&self.hwmon),
             config,
-            theme::load(&self.theme),
+            Heat::load(&self.theme),
         )
     }
 }
@@ -305,7 +304,7 @@ mod tests {
     #[test]
     fn sends_the_state_on_connect_then_after_every_reading() {
         let dir = crate::testing::TempDir::new("daemon");
-        dir.chip(
+        dir.files(
             "sys/hwmon3",
             &[
                 ("name", "k10temp"),

@@ -316,7 +316,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::hwmon::{Chip, Fan, Kind, Temp};
-    use crate::theme::Theme;
+    use common::theme::Heat;
 
     fn chip(kind: Kind, temps: &[(&str, f64)], fans: &[u32]) -> Chip {
         Chip {
@@ -341,7 +341,7 @@ mod tests {
     }
 
     fn state(chips: &[Chip]) -> State {
-        State::new(chips, &Config::default(), Theme::default())
+        State::new(chips, &Config::default(), Heat::default())
     }
 
     #[test]

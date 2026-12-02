@@ -3,9 +3,9 @@
 //! file; the config in `~/.config` is the one for editing by hand.
 
 use crate::control::Profile;
-use crate::paths;
+use common::toml_file::{self, Sanitize};
 use serde::{Deserialize, Serialize};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 const HEADER: &str = "\
@@ -28,34 +28,23 @@ impl Default for Settings {
     }
 }
 
+/// Every profile the file can name is a valid one.
+impl Sanitize for Settings {}
+
 pub fn path() -> PathBuf {
-    paths::state_home().join("airflow/settings.toml")
+    common::paths::state_home().join("airflow/settings.toml")
 }
 
 /// A missing file gives the defaults, and so does a broken one, with a
 /// warning; the next change overwrites it.
 pub fn load(path: &Path) -> Settings {
-    match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str(&text).unwrap_or_else(|e| {
-            eprintln!("airflow: ignoring {}: {e}", path.display());
-            Settings::default()
-        }),
-        Err(_) => Settings::default(),
-    }
+    toml_file::load("airflow", path)
 }
 
-/// Writes beside the file and renames over it, so a crash or a full disk
-/// mid-write leaves the old settings rather than half a file.
+/// Written whole and renamed into place, so a crash mid-write leaves the
+/// old settings.
 pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let text = HEADER.to_string() + &toml::to_string(s).expect("settings serialize to TOML");
-    let tmp = path.with_extension("toml.tmp");
-    let mut file = std::fs::File::create(&tmp)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path)
+    toml_file::save(path, HEADER, s)
 }
 
 #[cfg(test)]

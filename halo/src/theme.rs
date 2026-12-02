@@ -2,9 +2,9 @@
 //! for the selected tile from Hyprland's active window border.
 
 use crate::color::Rgb;
-use crate::paths;
+use common::theme::Colors;
 use serde::Deserialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// Theme color keys in hue order, so a cycle sweeps around the color wheel
@@ -39,12 +39,6 @@ impl Theme {
     }
 }
 
-/// Omarchy's shell reads the theme from `~/.local/state`, whatever
-/// `$XDG_STATE_HOME` says, so halo does too.
-pub fn colors_path() -> PathBuf {
-    paths::home().join(".local/state/omarchy/current/theme/colors.toml")
-}
-
 /// Reads the theme fresh each time. A theme switch replaces the files and
 /// the symlinks to them, so holding a file open or watching one inode would
 /// miss it; the files are tiny, so re-reading by path is the simple answer.
@@ -62,8 +56,8 @@ pub fn load(colors: &Path) -> Theme {
 /// missing or isn't a color, or a file that isn't valid TOML, takes Tokyo
 /// Night's color for it.
 pub fn parse_colors(text: &str) -> (Vec<(String, Rgb)>, Rgb) {
-    let table: toml::Table = toml::from_str(text).unwrap_or_default();
-    let lookup = |key: &str| table.get(key)?.as_str().and_then(Rgb::parse);
+    let colors = Colors::parse(text);
+    let lookup = |key: &str| colors.get(key).and_then(Rgb::parse);
     let palette = NAMES
         .iter()
         .zip(FALLBACK)

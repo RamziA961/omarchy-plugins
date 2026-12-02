@@ -10,7 +10,7 @@
 //! Labels are kept as the kernel gives them; `groups` turns them into the
 //! names people see.
 
-use crate::sysfs::{self, read, read_number};
+use common::sysfs::{self, read, read_number};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -179,7 +179,7 @@ mod tests {
     /// The machine this was written on, roughly.
     fn desktop() -> TempDir {
         let sys = TempDir::new("hwmon");
-        sys.chip(
+        sys.files(
             "hwmon0",
             &[
                 ("name", "nvme"),
@@ -187,7 +187,7 @@ mod tests {
                 ("temp1_label", "Composite"),
             ],
         );
-        sys.chip(
+        sys.files(
             "hwmon1",
             &[
                 ("name", "amdgpu"),
@@ -199,7 +199,7 @@ mod tests {
                 ("pwm1", "0"),
             ],
         );
-        sys.chip(
+        sys.files(
             "hwmon2",
             &[
                 ("name", "amdgpu"),
@@ -207,11 +207,11 @@ mod tests {
                 ("temp1_label", "edge"),
             ],
         );
-        sys.chip(
+        sys.files(
             "hwmon5",
             &[("name", "r8169_0_600:00"), ("temp1_input", "50000")],
         );
-        sys.chip(
+        sys.files(
             "hwmon4",
             &[
                 ("name", "k10temp"),
@@ -221,7 +221,7 @@ mod tests {
                 ("temp3_label", "Tccd1"),
             ],
         );
-        sys.chip(
+        sys.files(
             "hwmon10",
             &[
                 ("name", "nct6687"),
@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn keeps_built_in_graphics_when_there_is_no_card() {
         let sys = TempDir::new("hwmon");
-        sys.chip(
+        sys.files(
             "hwmon2",
             &[
                 ("name", "amdgpu"),
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn hwmon_numbers_dont_matter() {
         let sys = TempDir::new("hwmon");
-        sys.chip(
+        sys.files(
             "hwmon7",
             &[
                 ("name", "k10temp"),
@@ -336,7 +336,7 @@ mod tests {
     #[test]
     fn unreadable_sensors_and_missing_labels() {
         let sys = TempDir::new("hwmon");
-        sys.chip(
+        sys.files(
             "hwmon0",
             &[
                 ("name", "nvme"),

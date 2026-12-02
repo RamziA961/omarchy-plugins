@@ -134,7 +134,7 @@ pub fn top(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::TempDir;
+    use crate::testing::{FakeProc, TempDir};
 
     #[test]
     fn reads_names_with_spaces_and_parentheses() {

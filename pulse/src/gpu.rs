@@ -5,7 +5,7 @@
 //! file (NVIDIA's own, most Intel) are left out rather than shown at 0%.
 //! Names come from the PCI ID list the system keeps for `lspci`.
 
-use crate::sysfs;
+use common::sysfs;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

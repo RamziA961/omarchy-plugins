@@ -5,8 +5,8 @@
 //! instead; see `settings`.
 
 use crate::openrgb;
-use crate::paths;
-use serde::{Deserialize, Deserializer, Serialize};
+use common::toml_file::{self, Sanitize, whole_or_fraction};
+use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
@@ -42,10 +42,10 @@ impl Default for Config {
     }
 }
 
-impl Config {
+impl Sanitize for Config {
     /// Puts back the default for each value that doesn't make sense, and
     /// only that one.
-    pub fn sanitized(self) -> Config {
+    fn sanitized(self) -> Config {
         let d = Config::default();
         Config {
             vivid: if (0.0..=1.0).contains(&self.vivid) {
@@ -65,7 +65,9 @@ impl Config {
             },
         }
     }
+}
 
+impl Config {
     /// Whether this is the server halo runs itself, which it may
     /// restart after the machine wakes.
     pub fn own_server(&self) -> bool {
@@ -73,73 +75,29 @@ impl Config {
     }
 }
 
-/// Takes `1` as well as `1.0`. TOML keeps integers and floats apart, and a
-/// whole number is what anyone would write for 0 or 1.
-fn whole_or_fraction<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Number {
-        Float(f64),
-        Int(i64),
-    }
-    Ok(match Number::deserialize(d)? {
-        Number::Float(f) => f,
-        Number::Int(i) => i as f64,
-    })
-}
-
 pub fn path() -> PathBuf {
-    paths::config_home().join("halo/halo.toml")
+    common::paths::config_home().join("halo/halo.toml")
 }
 
-/// Reads and parses the config at `path`, as `from_text` does.
 pub fn load(path: &Path) -> Config {
-    from_text(std::fs::read_to_string(path).ok().as_deref(), path)
+    toml_file::load("halo", path)
 }
 
 pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
-    toml::from_str::<Config>(text).map(Config::sanitized)
+    toml_file::parse(text)
 }
 
-/// A missing file gives the defaults. So does one that isn't valid TOML or
-/// names a setting halo doesn't know, with a warning that says which,
-/// rather than stopping the daemon over a typo.
 pub fn from_text(text: Option<&str>, path: &Path) -> Config {
-    match text {
-        Some(text) => parse(text).unwrap_or_else(|e| {
-            eprintln!("halo: ignoring {}: {e}", path.display());
-            Config::default()
-        }),
-        None => Config::default(),
-    }
+    toml_file::from_text("halo", text, path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The template bin/install copies into place. It must stay valid and
-    /// show the same values halo uses when a setting is left out.
-    const TEMPLATE: &str = include_str!("../halo.toml");
-
     #[test]
-    fn the_template_parses_to_the_defaults() {
-        let parsed: Config = toml::from_str(TEMPLATE).expect("halo.toml is valid TOML");
-        assert_eq!(parsed, Config::default());
-        assert_eq!(parsed.clone().sanitized(), parsed, "and they're sane");
-    }
-
-    #[test]
-    fn the_template_sets_every_setting() {
-        let table: toml::Table = toml::from_str(TEMPLATE).unwrap();
-        let every: toml::Table =
-            toml::from_str(&toml::to_string(&Config::default()).unwrap()).unwrap();
-        for key in every.keys() {
-            assert!(table.contains_key(key), "halo.toml is missing `{key}`");
-        }
-        for key in table.keys() {
-            assert!(every.contains_key(key), "halo.toml has unknown `{key}`");
-        }
+    fn the_template_gives_every_default() {
+        common::testing::check_template::<Config>(include_str!("../halo.toml"), "halo.toml");
     }
 
     #[test]

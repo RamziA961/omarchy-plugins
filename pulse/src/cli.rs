@@ -6,8 +6,8 @@ use crate::daemon;
 use crate::procs::Program;
 use crate::protocol::{self, Message, State};
 use crate::sampler::{Sampler, Sources};
-use crate::theme;
 use clap::{Parser, Subcommand};
+use common::theme::Heat;
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
@@ -77,7 +77,10 @@ fn current_state() -> State {
     from_daemon().unwrap_or_else(|| {
         let mut sampler = Sampler::new(Sources::system());
         std::thread::sleep(Duration::from_millis(500));
-        sampler.read(&config::load(&config::path()), theme::load(&theme::path()))
+        sampler.read(
+            &config::load(&config::path()),
+            Heat::load(&common::theme::path()),
+        )
     })
 }
 
@@ -212,7 +215,7 @@ mod tests {
             }],
             busy: 70.0,
             maxed: 90.0,
-            theme: crate::theme::Theme::default(),
+            theme: common::theme::Heat::default(),
             read_at: 0.0,
         }
     }
