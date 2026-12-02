@@ -1,30 +1,17 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 
-// Holds one connection to the airflow daemon, which sends its whole state
-// as soon as anyone connects and again after every reading, once a second.
-// The one command, `profile <name>`, goes back on the same socket. See
-// airflow's src/protocol.rs.
+// What the airflow daemon last said, read through DaemonLink (copied from
+// common/qml/ at install). It sends its whole state as soon as anyone
+// connects and again after every reading, once a second. The command
+// `profile <name>` goes back on the same socket. See airflow's
+// src/protocol.rs.
 Item {
   id: root
 
-  readonly property string socketPath: {
-    var runtime = Quickshell.env("XDG_RUNTIME_DIR")
-    return runtime ? runtime + "/airflow.sock" : ""
-  }
-
-  // The daemon sends every second; three missed beats mean it's stuck.
-  readonly property int staleAfterMs: 3000
-
-  // True once a state message has arrived on the open connection.
-  property bool ready: false
-  readonly property bool connected: sock.connected && ready
-  // Readings to trust: the daemon is up, has spoken lately, and what it
-  // said was read just now.
-  readonly property bool fresh: connected && !stale
-  property bool stale: false
-  property real heardAt: 0
+  // The connection, and whether what it last heard can be trusted.
+  readonly property bool connected: link.connected
+  readonly property bool fresh: link.fresh
+  readonly property bool stale: link.stale
 
   // NaN when there's no such sensor.
   property real cpu: NaN
@@ -103,55 +90,19 @@ Item {
     if (state.theme && _hex(state.theme.yellow)) yellow = state.theme.yellow
     if (state.theme && _hex(state.theme.red)) red = state.theme.red
     _control(state.control)
-    heardAt = Date.now()
-    // A daemon stuck mid-reading still answers new clients with its last
-    // state; its age gives that away. A clock set back reads as fresh.
-    var age = Date.now() / 1000 - Number(state.read_at)
-    stale = isFinite(age) && age * 1000 > staleAfterMs
-    ready = true
   }
 
   // Only a profile from the fixed list is ever sent, so nothing else can
   // reach the daemon from here.
   function setProfile(name) {
-    if (!sock.connected || profiles.indexOf(name) < 0) return
-    sock.write("profile " + name + "\n")
-    sock.flush()
+    if (profiles.indexOf(name) >= 0) link.send("profile " + name)
   }
 
-  function receive(line) {
-    if (line.length > 262144) return
-    var msg
-    try { msg = JSON.parse(line) } catch (e) { return }
-    if (msg && typeof msg === "object" && msg.type === "state") apply(msg)
-  }
-
-  Socket {
-    id: sock
-    path: root.socketPath
-    connected: root.socketPath !== ""
-    parser: SplitParser {
-      onRead: function(line) { root.receive(line) }
+  DaemonLink {
+    id: link
+    name: "airflow"
+    onMessage: function(msg) {
+      if (msg.type === "state" || (msg.type === "reply" && msg.ok === true)) root.apply(msg)
     }
-    onConnectedChanged: if (!connected) {
-      root.ready = false
-      root.stale = false
-    }
-  }
-
-  // The service can start after the shell, or restart; keep knocking.
-  Timer {
-    interval: 2000
-    repeat: true
-    running: !sock.connected && root.socketPath !== ""
-    onTriggered: sock.connected = true
-  }
-
-  // Notices the beat stopping.
-  Timer {
-    interval: 1000
-    repeat: true
-    running: root.connected
-    onTriggered: if (Date.now() - root.heardAt > root.staleAfterMs) root.stale = true
   }
 }

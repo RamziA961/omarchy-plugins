@@ -144,36 +144,25 @@ Panel {
     }
   }
 
-  KeyboardPanel {
+  BarClearPanel {
     id: panel
     anchorItem: button
     owner: root
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    // KeyboardPanel's overlay covers the bar and forwards clicks on it to
-    // the bar's buttons, but a plugin's bar only lists the plugin's own, so a
-    // click on another widget would just close this panel. Leave the bar
-    // strip out of the overlay instead: the click lands on the bar itself,
-    // that widget opens, and the bar closes this panel as it hands over.
-    mask: Region {
-      width: panel.screenW
-      height: panel.screenH
-      Region {
-        intersection: Intersection.Subtract
-        x: panel.barPos === "right" ? panel.screenW - panel.barThickness : 0
-        y: panel.barPos === "bottom" ? panel.screenH - panel.barThickness : 0
-        width: panel.barPos === "left" || panel.barPos === "right" ? panel.barThickness : panel.screenW
-        height: panel.barPos === "left" || panel.barPos === "right" ? panel.screenH : panel.barThickness
-      }
-    }
     contentWidth: panel.fittedContentWidth(Style.space(340))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(520))
+    contentHeight: panel.fittedContentHeight(keyCatcher.contentHeight, Style.space(520))
 
-    PanelKeyCatcher {
+    PanelBody {
       id: keyCatcher
       anchors.fill: parent
-      onMoveRequested: function(dx, dy) {
+      // Up and down move the cursor here, not the scroll.
+      scrollKeys: false
+      problem: root.problemText
+      problemColor: root.urgent
+      fontFamily: root.fontFamily
+      onMoved: function(dx, dy) {
         if (!root.cursorActive) { root.cursorActive = true; return }
         root.moveCursor(dx, dy)
       }
@@ -190,110 +179,51 @@ Panel {
         else if (digit >= 1 && digit < root.tiles.length) root.choose(root.tiles[digit].id)
       }
 
-      Column {
-        id: column
-        x: Style.space(2)
-        width: parent.width - Style.space(4)
-        spacing: Style.space(12)
+      Hero { width: parent.width }
 
-        Hero { width: parent.width }
+      PanelSeparator { foreground: root.foreground }
 
-        PanelSeparator { foreground: root.foreground }
+      Grid {
+        id: grid
+        width: parent.width
+        columns: root.columns
+        columnSpacing: Style.space(8)
+        rowSpacing: Style.space(10)
+        readonly property real cell: (width - columnSpacing * (columns - 1)) / columns
+        opacity: fan.fresh ? 1 : 0.4
+        enabled: fan.fresh
 
-        Grid {
-          id: grid
-          width: parent.width
-          columns: root.columns
-          columnSpacing: Style.space(8)
-          rowSpacing: Style.space(10)
-          readonly property real cell: (width - columnSpacing * (columns - 1)) / columns
-          opacity: fan.fresh ? 1 : 0.4
-          enabled: fan.fresh
-
-          Repeater {
-            model: root.tiles
-            Tile {
-              required property var modelData
-              required property int index
-              width: grid.cell
-              tileId: modelData.id
-              hex: modelData.hex
-              stop: index
-            }
+        Repeater {
+          model: root.tiles
+          Tile {
+            required property var modelData
+            required property int index
+            width: grid.cell
+            tileId: modelData.id
+            hex: modelData.hex
+            stop: index
           }
         }
-
-        PanelSeparator { foreground: root.foreground }
-
-        FadeRow { width: parent.width }
-
-        Text {
-          visible: root.problemText !== ""
-          width: parent.width
-          textFormat: Text.PlainText
-          text: root.problemText
-          color: root.urgent
-          wrapMode: Text.Wrap
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-        }
       }
+
+      PanelSeparator { foreground: root.foreground }
+
+      FadeRow { width: parent.width }
     }
   }
 
   // Fan glyph, title and status, with the on/off switch at the end.
-  component Hero: Item {
-    implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight, powerSwitch.implicitHeight)
-
-    Text {
-      id: heroIcon
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: "󰈐"
-      color: fan.fresh && fan.power ? fan.current : root.dim
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.display
-      Behavior on color {
-        ColorAnimation { duration: Style.duration(200) }
-      }
-    }
-
-    Column {
-      id: heroLabels
-      anchors.left: heroIcon.right
-      anchors.leftMargin: Style.space(14)
-      anchors.right: powerSwitch.left
-      anchors.rightMargin: Style.space(12)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Text {
-        textFormat: Text.PlainText
-        text: strings.t("title")
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.subtitle
-        font.bold: true
-      }
-
-      Text {
-        width: parent.width
-        textFormat: Text.PlainText
-        text: root.statusText.toUpperCase()
-        color: Qt.darker(root.foreground, 1.4)
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
-        elide: Text.ElideRight
-      }
-    }
+  component Hero: HeroHeader {
+    icon: "󰈐"
+    iconColor: fan.fresh && fan.power ? fan.current : root.dim
+    fade: 200
+    title: strings.t("title")
+    status: root.statusText
+    foreground: root.foreground
+    fontFamily: root.fontFamily
 
     ToggleSwitch {
       id: powerSwitch
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
       checked: fan.power
       interactive: fan.fresh
       hasCursor: root.cursorActive && root.cursor === -1

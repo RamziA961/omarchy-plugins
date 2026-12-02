@@ -13,6 +13,33 @@ library they build against, from the workspace at the repo's root.
 | `toml_file` | Reading a config or state file (a missing or broken one gives the defaults, with a warning), saving one atomically, and whole numbers for number settings |
 | `testing` | For the plugins' tests only, behind the `testing` feature: throwaway folders and the check that a config template matches the defaults |
 
+## Shared QML
+
+A plugin's panel can't import from a sibling folder, so each
+`bin/install` copies `qml/` into the installed plugin, beside the
+plugin's own files, and the panel uses them as its own types. A plugin
+file with the same name as one here stops the install.
+
+| File | What it is |
+|---|---|
+| `DaemonLink.qml` | The connection to the daemon's socket: reconnecting, the heartbeat and stale checks, and sending commands |
+| `BarClearPanel.qml` | A `KeyboardPanel` that leaves the bar out of its overlay, so a click on another widget opens it |
+| `PanelBody.qml` | The panel's insides: the key catcher, scrolling, and the problem line at the bottom |
+| `HeroHeader.qml` | The glyph, title and status at the top, with room at the end for a control |
+| `ReadingRow.qml` | One reading: its name, and its value in figures that line up |
+
+## Shared install steps
+
+Each plugin's `bin/install` and `bin/uninstall` set `name`, source
+`install.sh`, and call its steps in order: `build`, `install_config`,
+`install_binary`, `install_units`, `install_panel`, `start_service`,
+`place_widget`, and `remove_user_parts` to undo them. Anything only one
+plugin needs, such as airflow's fan chip driver or halo's OpenRGB
+server, stays in that plugin's script. The plugins don't know about each
+other: each widget goes right after the tray the first time.
+
+## Test
+
 ```bash
 cargo test -p common       # from anywhere in the repo
 cargo test --workspace     # every plugin

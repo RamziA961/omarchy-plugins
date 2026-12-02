@@ -42,8 +42,7 @@ needs sudo: pulse only reads `/proc` and `/sys`.
 | The bar panel | `~/.config/omarchy/plugins/pulse/` |
 | The config, only if you have none | `~/.config/pulse/pulse.toml` |
 
-The first install puts the widget after airflow's or halo's, or after the
-tray. Move it with `omarchy bar move pulse.panel --after <widget>`, and
+The first install puts the widget right after the tray. Move it with `omarchy bar move pulse.panel --after <widget>`, and
 later installs leave it where you put it.
 
 Run `bin/install` again after any change. If the panel changed, restart the
@@ -158,7 +157,7 @@ flowchart LR
 | `src/cli.rs` | The CLI |
 | `src/testing.rs` | Test helper: a process in a fake `/proc` |
 | `../common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, test helpers |
-| `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, `Graph.qml`, strings in `i18n/` |
+| `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, `Graph.qml`, strings in `i18n/`; `bin/install` adds the shared parts from `common/qml/` |
 | `systemd/` | The user service |
 | `pulse.toml` | The config template `bin/install` copies |
 

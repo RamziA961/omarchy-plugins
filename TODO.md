@@ -5,17 +5,9 @@ deleted, not ticked: the git history has them.
 
 ## Sharing code between the plugins
 
-The workspace and `common` (paths, sysfs, the theme, the TOML files, the
-socket, test helpers) are in place. What's left:
+The workspace and `common` (the Rust plumbing, the shared QML and the
+install steps) are in place. What's left:
 
-- **Shared QML.** A `common/qml/` that each `bin/install` copies beside
-  the plugin's own files, since a plugin can't import from a sibling:
-  the panel frame (the bar mask, key catcher and scrolling), `Reading`,
-  `Hero`, and the socket's connect, reconnect and stale checks.
-- **Shared install steps.** A `common/install.sh` each `bin/install`
-  sources: finding Rust, building and testing, copying the plugin,
-  enabling the service, placing the widget. airflow keeps its MSI driver
-  steps.
 - **airflow's and halo's `probe` examples collide** in the workspace's
   `target/`; Cargo warns, and may refuse in a future version. The
   likely fix: make each a CLI command, `airflow probe` and `halo probe`,

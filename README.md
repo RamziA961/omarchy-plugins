@@ -69,7 +69,7 @@ through `common`.
 | Folder | What's in it |
 |---|---|
 | `airflow/`, `halo/`, `pulse/` | Each plugin: its Rust crate, `plugin/` (the bar panel), `systemd/`, `bin/install` and `bin/uninstall`, its config template and README |
-| `common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, and test helpers. See [its README](common/README.md) |
+| `common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, the socket and test helpers in Rust; the panel's frame, header, reading rows and daemon connection in `qml/`; and the install steps in `install.sh`. See [its README](common/README.md) |
 | `TODO.md` | Open work for every plugin |
 
 ## Develop

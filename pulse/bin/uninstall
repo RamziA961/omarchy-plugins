@@ -2,18 +2,9 @@
 # Removes what bin/install put in place: the CLI, service and panel. The
 # config in ~/.config/pulse is kept, in case pulse comes back.
 set -euo pipefail
+name=pulse
+source "$(dirname "$0")/../../common/install.sh"
 
-if [[ $EUID -eq 0 ]]; then
-  echo "pulse: run this as yourself, without sudo; it removes what was installed for your user" >&2
-  exit 1
-fi
-
-systemctl --user disable --now pulse.service 2>/dev/null || true
-omarchy plugin disable pulse.panel 2>/dev/null || true
-rm -f "$HOME/.local/bin/pulse" "$HOME/.config/systemd/user/pulse.service"
-if [[ -f $HOME/.config/omarchy/plugins/pulse/manifest.json ]]; then
-  rm -rf "$HOME/.config/omarchy/plugins/pulse"
-fi
-systemctl --user daemon-reload
-
-echo "pulse: removed. Your config is still in ${XDG_CONFIG_HOME:-$HOME/.config}/pulse"
+refuse_root
+remove_user_parts
+say "removed. Your config is still in $config_home/pulse"

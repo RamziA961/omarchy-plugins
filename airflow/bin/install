@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Builds airflow and installs it for this user:
-#   ~/.local/bin/airflow                 the daemon and CLI
-#   ~/.config/systemd/user/airflow.service
-#   ~/.config/omarchy/plugins/airflow/   the bar panel
-#   ~/.config/airflow/airflow.toml       the config, only if there's none
+# Builds airflow and installs it for this user: the daemon and CLI, its
+# service, the bar panel, and the config if there's none (see
+# common/install.sh).
 #
 # MSI boards run their fans from a Nuvoton NCT6687D, which the kernel's own
 # driver can't control. On those, this also sets up, with sudo:
@@ -17,34 +15,11 @@
 # Run it again after any change; it skips what's already in place, and
 # needs no sudo when nothing changed.
 set -euo pipefail
+name=airflow
+source "$(dirname "$0")/../../common/install.sh"
 
-# Run as yourself: this installs airflow for you, and asks for sudo only
-# for the system steps. Under sudo, $HOME and the user services would be
-# root's.
-if [[ $EUID -eq 0 ]]; then
-  echo "airflow: run this as yourself, without sudo; it asks for your password when it needs it" >&2
-  exit 1
-fi
-
-cd "$(dirname "$0")/.."
-
-bin_dir="$HOME/.local/bin"
-unit_dir="$HOME/.config/systemd/user"
-plugin_dir="$HOME/.config/omarchy/plugins/airflow"
-
-# A shell that didn't read your profile may not have Rust on its PATH.
-if ! command -v cargo >/dev/null; then
-  [[ -x $HOME/.cargo/bin/cargo ]] && PATH="$HOME/.cargo/bin:$PATH"
-fi
-if ! command -v cargo >/dev/null && command -v mise >/dev/null; then
-  eval "$(mise env -s bash)"
-fi
-command -v cargo >/dev/null || { echo "airflow: cargo not found; install Rust first: omarchy install dev-env rust" >&2; exit 1; }
-
-# Build and test before touching the system, so a broken build changes
-# nothing.
-cargo build --release --locked
-cargo test --release --locked --quiet
+refuse_root
+build
 
 driver_pkg=nct6687d-dkms-git
 driver_module=nct6687
@@ -79,8 +54,8 @@ if [[ $board_vendor == Micro-Star* ]]; then
     echo "airflow: adding $USER to the $group group"
     sudo usermod -aG "$group" "$USER"
   fi
-  if ! cmp -s udev/90-airflow.rules "$udev_rule"; then
-    sudo install -Dm644 udev/90-airflow.rules "$udev_rule"
+  if ! cmp -s "$plugin_root/udev/90-airflow.rules" "$udev_rule"; then
+    sudo install -Dm644 "$plugin_root/udev/90-airflow.rules" "$udev_rule"
     sudo udevadm control --reload
   fi
 
@@ -123,47 +98,10 @@ else
   echo "airflow: not an MSI board; using the sensor drivers Linux already has"
 fi
 
-# The config is the user's from here on: copy the template only when
-# there's no config yet, so reinstalling never undoes their edits.
-config_file="${XDG_CONFIG_HOME:-$HOME/.config}/airflow/airflow.toml"
-if [[ ! -e $config_file ]]; then
-  install -Dm644 airflow.toml "$config_file"
-  echo "airflow: wrote $config_file"
-fi
-
-install -Dm755 ../target/release/airflow "$bin_dir/airflow"
-install -Dm644 -t "$unit_dir" systemd/airflow.service
-
-# Replace the plugin folder whole, so files removed here don't linger, but
-# only a folder that is ours.
-if [[ -e $plugin_dir && ! -f $plugin_dir/manifest.json ]]; then
-  echo "airflow: $plugin_dir exists and isn't an airflow plugin; leaving it alone" >&2
-  exit 1
-fi
-rm -rf "$plugin_dir"
-mkdir -p "$plugin_dir"
-cp -r plugin/. "$plugin_dir/"
-
-systemctl --user daemon-reload
-systemctl --user enable airflow.service
-systemctl --user restart airflow.service
-
-# Put the widget beside halo's, or the tray, the first time; later runs
-# leave it wherever it has been moved to.
-omarchy-shell shell rescanPlugins >/dev/null
-# The shell rescans in the background, so wait until it knows the plugin
-# before placing it. (A [[ ]] match, not `| grep -q`, which fails under
-# pipefail when grep stops reading early.)
-for _ in $(seq 1 20); do
-  [[ $(omarchy-shell shell listPlugins 2>/dev/null) == *'"id":"airflow.panel"'* ]] && break
-  sleep 0.5
-done
-if ! grep -q '"airflow.panel"' "$HOME/.config/omarchy/shell.json" 2>/dev/null; then
-  if grep -q '"halo.panel"' "$HOME/.config/omarchy/shell.json" 2>/dev/null; then
-    omarchy plugin enable airflow.panel --after halo.panel
-  else
-    omarchy plugin enable airflow.panel --after omarchy.tray
-  fi
-fi
-
-echo "airflow: installed. $("$bin_dir/airflow" status 2>&1 | head -1 || true)"
+install_config
+install_binary
+install_units
+install_panel
+start_service
+place_widget
+installed

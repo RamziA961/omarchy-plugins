@@ -1,30 +1,17 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 
-// Holds one connection to the halo daemon. The daemon pushes its whole
-// state on connect, every second and whenever anything changes, and the
-// current color a few times a second while it fades; commands go back as
-// plain lines on the same socket. See halo's src/protocol.rs.
+// What the halo daemon last said, read through DaemonLink (copied from
+// common/qml/ at install). It pushes its whole state on connect, every
+// second and whenever anything changes, and the current color a few times
+// a second while it fades; commands go back as plain lines on the same
+// socket. See halo's src/protocol.rs.
 Item {
   id: root
 
-  readonly property string socketPath: {
-    var runtime = Quickshell.env("XDG_RUNTIME_DIR")
-    return runtime ? runtime + "/halo.sock" : ""
-  }
-
-  // The daemon sends every second; three missed beats mean it's stuck.
-  readonly property int staleAfterMs: 3000
-
-  // True once a state message has arrived on the open connection.
-  property bool ready: false
-  readonly property bool connected: sock.connected && ready
-  // A state to trust: the daemon is up, has spoken lately, and what it
-  // said was put together just now.
-  readonly property bool fresh: connected && !stale
-  property bool stale: false
-  property real heardAt: 0
+  // The connection, and whether what it last heard can be trusted.
+  readonly property bool connected: link.connected
+  readonly property bool fresh: link.fresh
+  readonly property bool stale: link.stale
 
   property bool power: false
   property string mode: "cycle"
@@ -55,33 +42,11 @@ Item {
     var devs = Array.isArray(state.devices) ? state.devices.map(String).slice(0, 16) : []
     if (!_same(devices, devs)) devices = devs
     problem = String(state.problem || "").slice(0, 400)
-    heardAt = Date.now()
-    // A daemon stuck mid-frame still answers new clients with its last
-    // state; its age gives that away. A clock set back reads as fresh.
-    var age = Date.now() / 1000 - Number(state.read_at)
-    stale = isFinite(age) && age * 1000 > staleAfterMs
-    ready = true
-  }
-
-  function receive(line) {
-    if (line.length > 65536) return
-    var msg
-    try { msg = JSON.parse(line) } catch (e) { return }
-    if (!msg || typeof msg !== "object") return
-    if (msg.type === "color") {
-      if (/^#[0-9a-f]{6}$/i.test(String(msg.current))) current = msg.current
-    } else if (msg.type === "state" || (msg.type === "reply" && msg.ok === true)) {
-      apply(msg)
-    }
   }
 
   // Commands are fixed words and validated values, never text taken from
   // elsewhere, so nothing outside the protocol can reach the daemon.
-  function send(command) {
-    if (!sock.connected) return
-    sock.write(command + "\n")
-    sock.flush()
-  }
+  function send(command) { link.send(command) }
 
   function cycle() { send("cycle") }
   function togglePower() { send("toggle") }
@@ -93,32 +58,15 @@ Item {
     if (isFinite(s) && s >= 1 && s <= 60) send("interval " + s)
   }
 
-  Socket {
-    id: sock
-    path: root.socketPath
-    connected: root.socketPath !== ""
-    parser: SplitParser {
-      onRead: function(line) { root.receive(line) }
+  DaemonLink {
+    id: link
+    name: "halo"
+    onMessage: function(msg) {
+      if (msg.type === "color") {
+        if (/^#[0-9a-f]{6}$/i.test(String(msg.current))) root.current = msg.current
+      } else if (msg.type === "state" || (msg.type === "reply" && msg.ok === true)) {
+        root.apply(msg)
+      }
     }
-    onConnectedChanged: if (!connected) {
-      root.ready = false
-      root.stale = false
-    }
-  }
-
-  // The service can start after the shell, or restart; keep knocking.
-  Timer {
-    interval: 2000
-    repeat: true
-    running: !sock.connected && root.socketPath !== ""
-    onTriggered: sock.connected = true
-  }
-
-  // Notices the beat stopping.
-  Timer {
-    interval: 1000
-    repeat: true
-    running: root.connected
-    onTriggered: if (Date.now() - root.heardAt > root.staleAfterMs) root.stale = true
   }
 }

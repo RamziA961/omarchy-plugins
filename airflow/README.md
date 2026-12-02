@@ -57,7 +57,7 @@ Log out and back in (or restart) after the first install, so your session
 and the service pick up the `airflow` group. On other boards, airflow reads
 the sensor drivers Linux already has, and doesn't set fan speeds.
 
-The first install puts the widget beside halo's, or after the tray. Move
+The first install puts the widget right after the tray. Move
 it with `omarchy bar move airflow.panel --after <widget>` (or `--section`,
 `--index`), and later installs leave it where you put it.
 
@@ -268,7 +268,7 @@ flowchart LR
 | `src/cli.rs` | The CLI |
 | `src/testing.rs` | Test helper: a fake fan chip |
 | `../common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, test helpers |
-| `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, strings in `i18n/` |
+| `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, strings in `i18n/`; `bin/install` adds the shared parts from `common/qml/` |
 | `systemd/` | The user service |
 | `udev/` | The rule that lets the `airflow` group set fan speeds |
 | `examples/` | `probe` and `fantest` |

@@ -202,7 +202,7 @@ flowchart LR
 | `src/theme.rs` | Reading the theme's colors and Hyprland's border |
 | `src/color.rs` | Color math: blending and the vivid adjustment |
 | `src/cli.rs` | The CLI |
-| `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, strings in `i18n/` |
+| `plugin/` | The bar panel: `Panel.qml`, `Service.qml`, strings in `i18n/`; `bin/install` adds the shared parts from `common/qml/` |
 | `systemd/` | The two user services |
 
 ## Develop

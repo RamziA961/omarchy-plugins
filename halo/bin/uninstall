@@ -1,22 +1,11 @@
 #!/usr/bin/env bash
 # Removes what bin/install put in place. The config in ~/.config/halo
-# and the saved settings in ~/.local/state/halo are kept, in case
-# halo comes back.
+# and the saved settings in ~/.local/state/halo are kept, in case halo
+# comes back.
 set -euo pipefail
+name=halo
+source "$(dirname "$0")/../../common/install.sh"
 
-# Run as yourself: halo is installed for you, and nothing here needs
-# root. Under sudo, $HOME and the user services would be root's.
-if [[ $EUID -eq 0 ]]; then
-  echo "halo: run this as yourself, without sudo" >&2
-  exit 1
-fi
-
-systemctl --user disable --now halo.service halo-openrgb.service 2>/dev/null || true
-omarchy plugin disable halo.panel 2>/dev/null || true
-rm -f "$HOME/.local/bin/halo"
-rm -f "$HOME/.config/systemd/user/halo.service" "$HOME/.config/systemd/user/halo-openrgb.service"
-if [[ -f $HOME/.config/omarchy/plugins/halo/manifest.json ]]; then
-  rm -rf "$HOME/.config/omarchy/plugins/halo"
-fi
-systemctl --user daemon-reload
-echo "halo: removed. Your config is still in ${XDG_CONFIG_HOME:-$HOME/.config}/halo, and your settings in ${XDG_STATE_HOME:-$HOME/.local/state}/halo"
+refuse_root
+remove_user_parts halo.service halo-openrgb.service
+say "removed. Your config is still in $config_home/halo, and your settings in $state_home/halo"

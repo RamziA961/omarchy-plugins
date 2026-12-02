@@ -110,171 +110,88 @@ Panel {
     }
   }
 
-  KeyboardPanel {
+  BarClearPanel {
     id: panel
     anchorItem: button
     owner: root
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    // KeyboardPanel's overlay covers the bar and forwards clicks on it to
-    // the bar's buttons, but a plugin's bar only lists the plugin's own, so a
-    // click on another widget would just close this panel. Leave the bar
-    // strip out of the overlay instead: the click lands on the bar itself,
-    // that widget opens, and the bar closes this panel as it hands over.
-    mask: Region {
-      width: panel.screenW
-      height: panel.screenH
-      Region {
-        intersection: Intersection.Subtract
-        x: panel.barPos === "right" ? panel.screenW - panel.barThickness : 0
-        y: panel.barPos === "bottom" ? panel.screenH - panel.barThickness : 0
-        width: panel.barPos === "left" || panel.barPos === "right" ? panel.barThickness : panel.screenW
-        height: panel.barPos === "left" || panel.barPos === "right" ? panel.screenH : panel.barThickness
-      }
-    }
     // Wide enough for two columns of readings, and for sixteen cores'
     // bars to stay readable.
     contentWidth: panel.fittedContentWidth(Style.space(560))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(720))
+    contentHeight: panel.fittedContentHeight(keyCatcher.contentHeight, Style.space(720))
 
-    PanelKeyCatcher {
+    PanelBody {
       id: keyCatcher
       anchors.fill: parent
+      problem: root.problemText
+      problemColor: root.urgent
+      fontFamily: root.fontFamily
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
-      // Up and down scroll when the panel is taller than the screen.
-      onMoveRequested: function(dx, dy) {
-        if (dy !== 0) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + dy * Style.space(40)))
+
+      Hero { width: parent.width }
+
+      CpuSection { width: parent.width }
+
+      // Memory beside the main graphics card, and any other card below.
+      Grid {
+        id: partGrid
+        width: parent.width
+        columns: 2
+        columnSpacing: Style.space(24)
+        rowSpacing: Style.space(12)
+        readonly property real cell: (width - columnSpacing) / 2
+
+        MemorySection {
+          width: partGrid.cell
+          visible: flow.memory !== null
+        }
+
+        Repeater {
+          model: root.shownGpus
+          GpuSection {
+            required property var modelData
+            width: partGrid.cell
+            gpu: modelData
+          }
+        }
       }
 
-      Flickable {
-        id: flick
-        anchors.fill: parent
-        contentHeight: column.implicitHeight
-        boundsBehavior: Flickable.StopAtBounds
-        clip: contentHeight > height
-        interactive: contentHeight > height
+      // The busiest programs, by CPU beside by memory.
+      Row {
+        id: programColumns
+        width: parent.width
+        spacing: Style.space(24)
+        readonly property real cell: (width - spacing) / 2
 
-        Column {
-          id: column
-          x: Style.space(2)
-          width: flick.width - Style.space(4)
-          spacing: Style.space(12)
+        ProgramList {
+          width: programColumns.cell
+          title: strings.t("part.byCpu")
+          programs: flow.topCpu
+          byCpu: true
+        }
 
-          Hero { width: parent.width }
-
-          CpuSection { width: column.width }
-
-          // Memory beside the main graphics card, and any other card below.
-          Grid {
-            id: partGrid
-            width: column.width
-            columns: 2
-            columnSpacing: Style.space(24)
-            rowSpacing: Style.space(12)
-            readonly property real cell: (width - columnSpacing) / 2
-
-            MemorySection {
-              width: partGrid.cell
-              visible: flow.memory !== null
-            }
-
-            Repeater {
-              model: root.shownGpus
-              GpuSection {
-                required property var modelData
-                width: partGrid.cell
-                gpu: modelData
-              }
-            }
-          }
-
-          // The busiest programs, by CPU beside by memory.
-          Row {
-            id: programColumns
-            width: column.width
-            spacing: Style.space(24)
-            readonly property real cell: (width - spacing) / 2
-
-            ProgramList {
-              width: programColumns.cell
-              title: strings.t("part.byCpu")
-              programs: flow.topCpu
-              byCpu: true
-            }
-
-            ProgramList {
-              width: programColumns.cell
-              title: strings.t("part.byMemory")
-              programs: flow.topMemory
-              byCpu: false
-            }
-          }
-
-          Text {
-            visible: root.problemText !== ""
-            width: parent.width
-            textFormat: Text.PlainText
-            text: root.problemText
-            color: root.urgent
-            wrapMode: Text.Wrap
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
+        ProgramList {
+          width: programColumns.cell
+          title: strings.t("part.byMemory")
+          programs: flow.topMemory
+          byCpu: false
         }
       }
     }
   }
 
   // Pulse glyph, title, and the CPU, memory and GPU at a glance.
-  component Hero: Item {
-    implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight)
-
-    Text {
-      id: heroIcon
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      // nf-md-pulse, U+F0430.
-      text: "󰐰"
-      color: root.hasCpu ? root.heat(flow.cpu, root.foreground) : root.dim
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.display
-      Behavior on color {
-        ColorAnimation { duration: Style.duration(400) }
-      }
-    }
-
-    Column {
-      id: heroLabels
-      anchors.left: heroIcon.right
-      anchors.leftMargin: Style.space(14)
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Text {
-        textFormat: Text.PlainText
-        text: strings.t("title")
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.subtitle
-        font.bold: true
-      }
-
-      Text {
-        width: parent.width
-        textFormat: Text.PlainText
-        text: root.statusText.toUpperCase()
-        color: Qt.darker(root.foreground, 1.4)
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
-        elide: Text.ElideRight
-      }
-    }
+  component Hero: HeroHeader {
+    // nf-md-pulse, U+F0430.
+    icon: "󰐰"
+    iconColor: root.hasCpu ? root.heat(flow.cpu, root.foreground) : root.dim
+    title: strings.t("title")
+    status: root.statusText
+    foreground: root.foreground
+    fontFamily: root.fontFamily
   }
 
   // The whole CPU's last two minutes, each core now, and the load average.
@@ -510,29 +427,9 @@ Panel {
   }
 
   // "Used          10.9 GiB of 30.4 GiB"
-  component Reading: RowLayout {
-    property string label: ""
-    property string value: ""
-    property color valueColor: root.dim
-    spacing: Style.space(8)
-
-    Text {
-      Layout.fillWidth: true
-      textFormat: Text.PlainText
-      text: parent.label
-      color: root.foreground
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.body
-      elide: Text.ElideRight
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      text: parent.value
-      color: parent.valueColor
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.body
-      font.features: { "tnum": 1 }
-    }
+  component Reading: ReadingRow {
+    foreground: root.foreground
+    valueColor: root.dim
+    fontFamily: root.fontFamily
   }
 }

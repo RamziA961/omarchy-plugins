@@ -148,45 +148,29 @@ Panel {
     }
   }
 
-  KeyboardPanel {
+  BarClearPanel {
     id: panel
     anchorItem: button
     owner: root
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    // KeyboardPanel's overlay covers the bar and forwards clicks on it to
-    // the bar's buttons, but a plugin's bar only lists the plugin's own, so a
-    // click on another widget would just close this panel. Leave the bar
-    // strip out of the overlay instead: the click lands on the bar itself,
-    // that widget opens, and the bar closes this panel as it hands over.
-    mask: Region {
-      width: panel.screenW
-      height: panel.screenH
-      Region {
-        intersection: Intersection.Subtract
-        x: panel.barPos === "right" ? panel.screenW - panel.barThickness : 0
-        y: panel.barPos === "bottom" ? panel.screenH - panel.barThickness : 0
-        width: panel.barPos === "left" || panel.barPos === "right" ? panel.barThickness : panel.screenW
-        height: panel.barPos === "left" || panel.barPos === "right" ? panel.screenH : panel.barThickness
-      }
-    }
     // Wide enough for the readings in two columns and the five profiles
     // on one line, so the panel doesn't need to scroll.
     contentWidth: panel.fittedContentWidth(Style.space(560))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(640))
+    contentHeight: panel.fittedContentHeight(keyCatcher.contentHeight, Style.space(640))
 
-    PanelKeyCatcher {
+    PanelBody {
       id: keyCatcher
       anchors.fill: parent
+      problem: root.problemText
+      problemColor: root.urgent
+      fontFamily: root.fontFamily
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       // Up and down scroll when the list is taller than the panel; left
       // and right walk the profiles, and Enter picks one.
-      onMoveRequested: function(dx, dy) {
-        if (dy !== 0) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + dy * Style.space(40)))
-        if (dx !== 0 && root.showControl) root.moveProfile(dx)
-      }
+      onMoved: function(dx, dy) { if (dx !== 0 && root.showControl) root.moveProfile(dx) }
       onActivateRequested: if (root.showControl && root.profileCursor >= 0) flow.setProfile(flow.profiles[root.profileCursor])
       // 1-5 pick a profile directly.
       onTextKey: function(t) {
@@ -194,56 +178,29 @@ Panel {
         if (root.showControl && i >= 0 && i < flow.profiles.length) flow.setProfile(flow.profiles[i])
       }
 
-      Flickable {
-        id: flick
-        anchors.fill: parent
-        contentHeight: column.implicitHeight
-        boundsBehavior: Flickable.StopAtBounds
-        clip: contentHeight > height
-        interactive: contentHeight > height
+      Hero { width: parent.width }
 
-        Column {
-          id: column
-          x: Style.space(2)
-          width: flick.width - Style.space(4)
-          spacing: Style.space(12)
+      FanSection {
+        width: parent.width
+        visible: root.fans.length > 0 || root.showControl
+      }
 
-          Hero { width: parent.width }
+      // The temperatures in two columns: CPU beside GPU, and so on down.
+      // The fans have their own section above, under the profiles.
+      Grid {
+        id: groupGrid
+        width: parent.width
+        columns: 2
+        columnSpacing: Style.space(24)
+        rowSpacing: Style.space(12)
+        readonly property real cell: (width - columnSpacing) / 2
 
-          FanSection {
-            width: column.width
-            visible: root.fans.length > 0 || root.showControl
-          }
-
-          // The temperatures in two columns: CPU beside GPU, and so on down.
-          // The fans have their own section above, under the profiles.
-          Grid {
-            id: groupGrid
-            width: column.width
-            columns: 2
-            columnSpacing: Style.space(24)
-            rowSpacing: Style.space(12)
-            readonly property real cell: (width - columnSpacing) / 2
-
-            Repeater {
-              model: flow.groups.filter(function(g) { return g.part !== "fans" })
-              ReadingGroup {
-                required property var modelData
-                width: groupGrid.cell
-                group: modelData
-              }
-            }
-          }
-
-          Text {
-            visible: root.problemText !== ""
-            width: parent.width
-            textFormat: Text.PlainText
-            text: root.problemText
-            color: root.urgent
-            wrapMode: Text.Wrap
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
+        Repeater {
+          model: flow.groups.filter(function(g) { return g.part !== "fans" })
+          ReadingGroup {
+            required property var modelData
+            width: groupGrid.cell
+            group: modelData
           }
         }
       }
@@ -252,52 +209,13 @@ Panel {
 
   // Wind glyph, title, and a word for the warmth with the CPU and GPU.
   // Not halo's fan, so the two panels are easy to tell apart.
-  component Hero: Item {
-    implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight)
-
-    Text {
-      id: heroIcon
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: "󰖝"
-      color: root.hasCpu ? root.heat(flow.cpu, root.foreground) : root.dim
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.display
-      Behavior on color {
-        ColorAnimation { duration: Style.duration(400) }
-      }
-    }
-
-    Column {
-      id: heroLabels
-      anchors.left: heroIcon.right
-      anchors.leftMargin: Style.space(14)
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Text {
-        textFormat: Text.PlainText
-        text: strings.t("title")
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.subtitle
-        font.bold: true
-      }
-
-      Text {
-        width: parent.width
-        textFormat: Text.PlainText
-        text: root.statusText.toUpperCase()
-        color: Qt.darker(root.foreground, 1.4)
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
-        elide: Text.ElideRight
-      }
-    }
+  component Hero: HeroHeader {
+    icon: "󰖝"
+    iconColor: root.hasCpu ? root.heat(flow.cpu, root.foreground) : root.dim
+    title: strings.t("title")
+    status: root.statusText
+    foreground: root.foreground
+    fontFamily: root.fontFamily
   }
 
   // Every fan, under the profiles that drive them, so picking one shows its
@@ -415,29 +333,9 @@ Panel {
   }
 
   // "Tctl          42 °C"
-  component Reading: RowLayout {
-    property string label: ""
-    property string value: ""
-    property color valueColor: root.dim
-    spacing: Style.space(8)
-
-    Text {
-      Layout.fillWidth: true
-      textFormat: Text.PlainText
-      text: parent.label
-      color: root.foreground
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.body
-      elide: Text.ElideRight
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      text: parent.value
-      color: parent.valueColor
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.body
-      font.features: { "tnum": 1 }
-    }
+  component Reading: ReadingRow {
+    foreground: root.foreground
+    valueColor: root.dim
+    fontFamily: root.fontFamily
   }
 }
