@@ -2,7 +2,7 @@
 
 How hard your machine is working, in the Omarchy bar.
 
-- **A graph of the CPU's load in the bar**, over the last half minute. It
+- **A graph of the CPU's load in the bar**, over the last 20 seconds. It
   keeps the bar's own color until the CPU gets busy, then turns the theme's
   yellow at 70% and its red at 90%.
 - **The last two minutes in its panel**: the whole CPU, each core, memory

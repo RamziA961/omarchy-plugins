@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// A graph of the CPU's load over the last half minute in the bar, in the
+// A graph of the CPU's load over the last 20 seconds in the bar, in the
 // bar's own color until the CPU gets busy, then the theme's yellow, then its
 // red. The panel shows the last two minutes of the CPU, each core, memory
 // and the graphics cards, and the busiest programs.
@@ -66,6 +66,9 @@ Panel {
     : flow.stale ? strings.t("service.stale")
     : ""
 
+  // The bar sizes its open-panel mark from this.
+  readonly property real openPanelIndicatorWidth: barGraph.width
+
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
@@ -83,19 +86,24 @@ Panel {
     text: vertical ? (root.hasCpu ? String(Math.round(flow.cpu)) : "–") : ""
     hasVisualContent: true
     horizontalMargin: 6
-    fixedWidth: vertical ? -1 : Style.space(44)
+    // An icon's slot, so it sits among the icons.
+    fixedWidth: vertical ? -1 : Style.bar.iconSlot
     foreground: root.barColor
     tooltipText: root.opened ? "" : strings.t("bar.tooltip").arg(root.statusText)
     onPressed: function(b) { root.toggle() }
 
     Graph {
+      id: barGraph
       visible: !button.vertical
       anchors.centerIn: parent
-      width: parent.width - Style.space(12)
+      // As wide as the mark the bar draws under an open widget (55% of the
+      // widget, at least 10), and that mark is told this width below, so
+      // the two line up.
+      width: Math.max(Style.space(10), Math.round(button.width * 0.55))
       height: Math.round(parent.height * 0.5)
       scale: button.pressScale
-      // The last half minute: enough to see a spike come and go.
-      count: 30
+      // The last 20 seconds: enough to see a spike come and go.
+      count: 20
       values: flow.cpuHistory
       color: root.barColor
       fillOpacity: 0.25
