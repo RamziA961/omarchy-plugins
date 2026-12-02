@@ -5,11 +5,12 @@
 //! Running all the time is what lets the panel show the last two minutes
 //! as soon as it opens.
 
-use crate::config;
+use crate::config::{self, Config};
 use crate::protocol::{Message, State};
 use crate::sampler::{Sampler, Sources};
 use common::socket::{self, Command, Reply, Server};
 use common::theme::Heat;
+use common::toml_file::Watched;
 use std::io;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
@@ -54,13 +55,12 @@ pub fn serve(
     files: &Files,
     tick: Duration,
 ) -> io::Result<()> {
-    let mut config_text = std::fs::read_to_string(&files.config).ok();
-    let mut config = config::from_text(config_text.as_deref(), &files.config);
+    let mut config = Watched::<Config>::new("pulse", &files.config);
     let mut sampler = Sampler::new(sources);
     // A percentage needs two readings; take the second a moment after the
     // first, so no client ever sees a state without one.
     std::thread::sleep(tick.min(Duration::from_millis(250)));
-    let mut latest = sampler.read(&config, Heat::load(&files.theme));
+    let mut latest = sampler.read(config.get(), Heat::load(&files.theme));
     let (server, commands) = Server::start(listener, Message::State(latest.clone()).line());
     let mut next = Instant::now() + tick;
     loop {
@@ -81,14 +81,8 @@ pub fn serve(
         if next < Instant::now() {
             next = Instant::now() + tick;
         }
-        // Parsed again only when it changes, so a broken config warns once
-        // rather than every second.
-        let text = std::fs::read_to_string(&files.config).ok();
-        if text != config_text {
-            config = config::from_text(text.as_deref(), &files.config);
-            config_text = text;
-        }
-        latest = sampler.read(&config, Heat::load(&files.theme));
+        config.refresh();
+        latest = sampler.read(config.get(), Heat::load(&files.theme));
         server.publish(Message::State(latest.clone()).line());
     }
 }

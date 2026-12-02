@@ -3,13 +3,15 @@
 //! describes. What a state holds is in `protocol`.
 
 use crate::color::Rgb;
-use crate::config;
+use crate::config::{self, Config};
 use crate::engine::{Command, Engine};
 use crate::openrgb::{self, Client, Target};
 use crate::protocol::{Message, State, Swatch};
 use crate::settings;
 use crate::theme::{self, Theme};
+use common::sleep::SleepWatch;
 use common::socket::{self, Server, unix_now};
+use common::toml_file::Watched;
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -24,9 +26,6 @@ const THEME_CHECK: Duration = Duration::from_secs(1);
 /// the theme file is read. A theme switch triggers it at once anyway.
 const BORDER_CHECK: Duration = Duration::from_secs(5);
 const RECONNECT: Duration = Duration::from_secs(2);
-/// Time lost to the monotonic clock beyond this means the machine slept.
-/// Well above a loop's longest stall, well below any real sleep.
-const SLEPT: f64 = 5.0;
 /// The service `bin/install` sets up to run OpenRGB's server.
 const OPENRGB_SERVICE: &str = "halo-openrgb.service";
 /// Often enough for the bar icon to follow the fade with its own easing.
@@ -248,56 +247,18 @@ impl ThemeWatch {
     }
 }
 
-/// Notices sleep by comparing two clocks: `/proc/uptime` keeps counting
-/// while the machine sleeps, the monotonic clock behind `Instant` doesn't.
-struct SleepWatch {
-    uptime: Option<f64>,
-    at: Instant,
-}
-
-impl SleepWatch {
-    fn new() -> Self {
-        SleepWatch {
-            uptime: uptime(),
-            at: Instant::now(),
-        }
-    }
-
-    /// Returns whether the machine slept since the last check.
-    fn check(&mut self) -> bool {
-        let (before, at) = (self.uptime, self.at);
-        self.uptime = uptime();
-        self.at = Instant::now();
-        match (before, self.uptime) {
-            (Some(a), Some(b)) => slept(b - a, self.at.duration_since(at).as_secs_f64()),
-            _ => false,
-        }
-    }
-}
-
-fn uptime() -> Option<f64> {
-    let text = std::fs::read_to_string("/proc/uptime").ok()?;
-    text.split_whitespace().next()?.parse().ok()
-}
-
-/// Whether the clock that counts sleep ran ahead of the one that doesn't.
-fn slept(with_sleep: f64, awake: f64) -> bool {
-    with_sleep - awake > SLEPT
-}
-
 pub fn run() -> io::Result<()> {
     let path = socket_path();
     let listener = socket::bind(&path, "halo")?;
     let settings_path = settings::path();
     let config_path = config::path();
-    let mut config_text = std::fs::read_to_string(&config_path).ok();
-    let mut config = config::from_text(config_text.as_deref(), &config_path);
+    let mut config = Watched::<Config>::new("halo", &config_path);
 
     let start = Instant::now();
     let now = || start.elapsed().as_secs_f64();
     let mut watch = ThemeWatch::new(common::theme::path());
     let mut engine = Engine::new(settings::load(&settings_path), &watch.theme, now());
-    let mut hw = Hardware::new(config.openrgb.clone(), config.leds);
+    let mut hw = Hardware::new(config.get().openrgb.clone(), config.get().leds);
     let mut current = engine.output(&watch.theme, now());
     let mut theme_at = Instant::now();
     let mut pushed_color = current;
@@ -306,7 +267,14 @@ pub fn run() -> io::Result<()> {
     // The first clients get this; the beat keeps it fresh.
     let (server, commands) = Server::start(
         listener,
-        Message::State(state(&engine, &watch.theme, current, &hw, config.vivid)).line(),
+        Message::State(state(
+            &engine,
+            &watch.theme,
+            current,
+            &hw,
+            config.get().vivid,
+        ))
+        .line(),
     );
     let mut published = Instant::now();
     eprintln!("halo: listening on {}", path.display());
@@ -314,7 +282,7 @@ pub fn run() -> io::Result<()> {
     loop {
         let mut dirty = false;
         if sleep.check() {
-            hw.woke(config.own_server());
+            hw.woke(config.get().own_server());
             dirty = true;
         }
         dirty |= hw.ensure();
@@ -338,7 +306,13 @@ pub fn run() -> io::Result<()> {
             };
             current = engine.output(&watch.theme, now());
             let text = match reply {
-                Ok(()) => Message::ok(state(&engine, &watch.theme, current, &hw, config.vivid)),
+                Ok(()) => Message::ok(state(
+                    &engine,
+                    &watch.theme,
+                    current,
+                    &hw,
+                    config.get().vivid,
+                )),
                 Err(e) => Message::error(e),
             }
             .line();
@@ -351,34 +325,35 @@ pub fn run() -> io::Result<()> {
                 engine.retheme(now());
                 dirty = true;
             }
-            // Parsed again only when the file changes, so a broken config
-            // warns once rather than every second.
-            let text = std::fs::read_to_string(&config_path).ok();
-            if text != config_text {
-                let fresh = config::from_text(text.as_deref(), &config_path);
-                config_text = text;
+            if let Some(old) = config.refresh() {
+                let fresh = config.get();
                 // A new server or LED count means connecting and sizing the
                 // headers afresh.
-                if (&fresh.openrgb, fresh.leds) != (&config.openrgb, config.leds) {
+                if (&fresh.openrgb, fresh.leds) != (&old.openrgb, old.leds) {
                     eprintln!(
                         "halo: config changed; reconnecting to OpenRGB at {}",
                         fresh.openrgb
                     );
                     hw = Hardware::new(fresh.openrgb.clone(), fresh.leds);
                 }
-                config = fresh;
                 dirty = true;
             }
         }
 
         let t = now();
         current = engine.output(&watch.theme, t);
-        let led = engine.led_output(&watch.theme, t, config.vivid);
+        let led = engine.led_output(&watch.theme, t, config.get().vivid);
         dirty |= hw.show(led);
 
         if dirty || published.elapsed() >= HEARTBEAT {
-            let text =
-                Message::State(state(&engine, &watch.theme, current, &hw, config.vivid)).line();
+            let text = Message::State(state(
+                &engine,
+                &watch.theme,
+                current,
+                &hw,
+                config.get().vivid,
+            ))
+            .line();
             server.publish(text);
             published = Instant::now();
             pushed_color = current;
@@ -400,22 +375,5 @@ fn next_command(commands: &Receiver<socket::Command>, wait: Duration) -> Option<
         Err(RecvTimeoutError::Timeout) => None,
         // The server holds a sender for as long as the socket lives.
         Err(RecvTimeoutError::Disconnected) => panic!("halo: socket listener stopped"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_gap_between_the_clocks_means_the_machine_slept() {
-        assert!(!slept(0.5, 0.5), "an ordinary loop");
-        assert!(!slept(3.0, 0.5), "a short stall isn't sleep");
-        assert!(slept(3600.0, 0.5), "an hour asleep");
-    }
-
-    #[test]
-    fn uptime_reads_from_proc() {
-        assert!(uptime().is_some_and(|u| u > 0.0));
     }
 }

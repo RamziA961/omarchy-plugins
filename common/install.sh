@@ -75,7 +75,7 @@ install_panel() {
     die "$panel_dir exists and isn't a $name plugin; leaving it alone"
   fi
   local shared
-  for shared in "$plugin_root"/../common/qml/*.qml; do
+  for shared in "$plugin_root"/../common/qml/*.qml "$plugin_root"/../common/qml/link-i18n; do
     [[ ! -e $plugin_root/plugin/$(basename "$shared") ]] \
       || die "plugin/$(basename "$shared") has the name of a file in common/qml"
   done
@@ -83,6 +83,7 @@ install_panel() {
   mkdir -p "$panel_dir"
   cp -r "$plugin_root"/plugin/. "$panel_dir/"
   cp "$plugin_root"/../common/qml/*.qml "$panel_dir/"
+  cp -r "$plugin_root"/../common/qml/link-i18n "$panel_dir/"
 }
 
 # Enables the plugin's service and restarts it on the new binary.

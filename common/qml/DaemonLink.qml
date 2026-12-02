@@ -1,13 +1,17 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons as Commons
 
 // One connection to a plugin's daemon, on $XDG_RUNTIME_DIR/<name>.sock.
 // Every daemon behaves the same (see common/src/socket.rs): it sends its
 // state as soon as anyone connects, again every second and on any change,
 // stamped with read_at, and answers commands with a reply. This keeps the
-// connection up and says whether what it hears can be trusted; what a
-// state holds is the plugin's own Service.qml's business.
+// connection up, says whether what it hears can be trusted, and says so
+// in words for the panel; what a state holds is the plugin's own
+// Service.qml's business.
+//
+// Its strings are in link-i18n/, which bin/install copies beside it.
 //
 // Shared by every plugin: bin/install copies it from common/qml/.
 Item {
@@ -33,8 +37,23 @@ Item {
   property bool stale: false
   property real heardAt: 0
 
-  // Every message, parsed: states, replies, and the plugin's own kinds.
-  signal message(var msg)
+  // In place of the panel's own status while it can't trust what it
+  // heard, such as "Connecting"; empty when it can.
+  readonly property string status: !connected ? strings.t("status.connecting")
+    : stale ? strings.t("status.stopped")
+    : ""
+  // What's wrong with the service and what to do about it, for the
+  // panel's problem line; empty when nothing is.
+  readonly property string problem: !connected ? strings.t("problem.down").arg(name)
+    : stale ? strings.t("problem.stale").arg(name)
+    : ""
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("link-i18n") }
+
+  // Called with every message, parsed: states, replies, and the plugin's
+  // own kinds. A function rather than a signal: a signal's `var` argument
+  // is converted on the way, and its arrays stop being JavaScript arrays.
+  property var receive: function(msg) {}
 
   // Sends one command line. Callers send only fixed words and checked
   // values, never text from elsewhere.
@@ -59,7 +78,7 @@ Item {
       stale = isFinite(age) && age * 1000 > staleAfterMs
       ready = true
     }
-    message(msg)
+    receive(msg)
   }
 
   Socket {

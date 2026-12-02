@@ -12,6 +12,10 @@ Item {
   readonly property bool connected: link.connected
   readonly property bool fresh: link.fresh
   readonly property bool stale: link.stale
+  // Shown in place of the panel's own status and problem while the
+  // connection can't be trusted.
+  readonly property string linkStatus: link.status
+  readonly property string linkProblem: link.problem
 
   // NaN when there's no such sensor.
   property real cpu: NaN
@@ -101,7 +105,7 @@ Item {
   DaemonLink {
     id: link
     name: "airflow"
-    onMessage: function(msg) {
+    receive: function(msg) {
       if (msg.type === "state" || (msg.type === "reply" && msg.ok === true)) root.apply(msg)
     }
   }

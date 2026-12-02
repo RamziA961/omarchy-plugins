@@ -10,8 +10,10 @@ use crate::controller::Controller;
 use crate::hwmon;
 use crate::protocol::{Message, State};
 use crate::settings::{self, Settings};
+use common::sleep::SleepWatch;
 use common::socket::{self, Reply, Server};
 use common::theme::Heat;
+use common::toml_file::Watched;
 use std::io;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -21,46 +23,6 @@ use std::time::{Duration, Instant};
 /// Often enough for the bar to follow a load spike, rarely enough that
 /// reading a few dozen small files costs nothing.
 pub const TICK: Duration = Duration::from_secs(1);
-/// Time lost to the monotonic clock beyond this means the machine slept.
-/// Well above a reading's longest stall, well below any real sleep.
-const SLEPT: f64 = 5.0;
-
-/// Notices sleep by comparing two clocks: `/proc/uptime` keeps counting
-/// while the machine sleeps, the monotonic clock behind `Instant` doesn't.
-struct SleepWatch {
-    uptime: Option<f64>,
-    at: Instant,
-}
-
-impl SleepWatch {
-    fn new() -> Self {
-        SleepWatch {
-            uptime: uptime(),
-            at: Instant::now(),
-        }
-    }
-
-    /// Whether the machine slept since the last check.
-    fn check(&mut self) -> bool {
-        let (before, at) = (self.uptime, self.at);
-        self.uptime = uptime();
-        self.at = Instant::now();
-        match (before, self.uptime) {
-            (Some(a), Some(b)) => slept(b - a, self.at.duration_since(at).as_secs_f64()),
-            _ => false,
-        }
-    }
-}
-
-fn uptime() -> Option<f64> {
-    let text = std::fs::read_to_string("/proc/uptime").ok()?;
-    text.split_whitespace().next()?.parse().ok()
-}
-
-/// Whether the clock that counts sleep ran ahead of the one that doesn't.
-fn slept(with_sleep: f64, awake: f64) -> bool {
-    with_sleep - awake > SLEPT
-}
 
 pub fn socket_path() -> PathBuf {
     common::paths::runtime_file("airflow.sock")
@@ -107,12 +69,11 @@ impl Sources {
 /// finds on `listener`. Split from `run` so tests can point it at a fake
 /// sysfs and socket.
 pub fn serve(listener: UnixListener, sources: &Sources, tick: Duration) -> io::Result<()> {
-    let mut config_text = std::fs::read_to_string(&sources.config).ok();
-    let mut config = config::from_text(config_text.as_deref(), &sources.config);
+    let mut config = Watched::<Config>::new("airflow", &sources.config);
     let mut settings = settings::load(&sources.settings);
     let mut controller = Controller::new(sources.hwmon.clone());
     // Read once before accepting anyone, so no client sees an empty state.
-    let mut latest = reading(sources, &config, &settings, &mut controller);
+    let mut latest = reading(sources, config.get(), &settings, &mut controller);
     let (server, commands) = Server::start(listener, Message::State(latest.clone()).line());
     let mut next_reading = Instant::now() + tick;
     let mut sleep = SleepWatch::new();
@@ -144,16 +105,10 @@ pub fn serve(listener: UnixListener, sources: &Sources, tick: Duration) -> io::R
         if sleep.check() {
             controller.woke();
         }
-        // Parsed again only when it changes, so a broken config warns once
-        // rather than every second.
-        let text = std::fs::read_to_string(&sources.config).ok();
-        if text != config_text {
-            config = config::from_text(text.as_deref(), &sources.config);
-            config_text = text;
-        }
+        config.refresh();
         // Sent every time, changed or not: the steady beat is how clients
         // tell a quiet machine from a stuck daemon.
-        latest = reading(sources, &config, &settings, &mut controller);
+        latest = reading(sources, config.get(), &settings, &mut controller);
         server.publish(Message::State(latest.clone()).line());
         if let Some(client) = asked {
             server.reply(client, &Message::Reply(Reply::ok(latest.clone())).line());
@@ -205,14 +160,6 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
-
-    #[test]
-    fn a_gap_between_the_clocks_means_the_machine_slept() {
-        assert!(!slept(0.5, 0.5), "an ordinary reading");
-        assert!(!slept(3.0, 0.5), "a short stall isn't sleep");
-        assert!(slept(3600.0, 0.5), "an hour asleep");
-        assert!(uptime().is_some_and(|u| u > 0.0), "/proc/uptime reads");
-    }
 
     #[test]
     fn sends_the_state_on_connect_then_after_every_reading() {

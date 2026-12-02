@@ -5,8 +5,6 @@
   "part.gpu": "GPU",
   "part.byCpu": "By CPU",
   "part.byMemory": "By memory",
-  "status.waiting": "Waiting for readings",
-  "status.stopped": "Readings stopped",
   "status.cpu": "CPU %1",
   "status.memory": "Memory %1",
   "status.gpu": "GPU %1",
@@ -28,7 +26,5 @@
   "value.count": "%1 (%2)",
   "value.loadOver": "%1 min %2",
   "programs.idle": "Nothing busy",
-  "service.down": "The pulse service isn't running. Start it with: systemctl --user start pulse",
-  "service.stale": "The pulse service has stopped sending readings. Its log: journalctl --user -u pulse",
   "bar.tooltip": "Pulse: %1"
 }

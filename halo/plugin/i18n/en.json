@@ -3,8 +3,6 @@
   "status.cycling": "Cycling",
   "status.holding": "Holding %1",
   "status.off": "Off",
-  "status.connecting": "Connecting",
-  "status.stopped": "Not responding",
   "power.on": "Turn the fan lights off",
   "power.off": "Turn the fan lights on",
   "tile.cycle": "Cycle",
@@ -20,7 +18,5 @@
     "one": "%1 second per color",
     "other": "%1 seconds per color"
   },
-  "service.down": "The halo service isn't running. Start it with: systemctl --user start halo",
-  "service.stale": "The halo service has stopped answering. Its log: journalctl --user -u halo",
   "bar.tooltip": "Halo: %1"
 }

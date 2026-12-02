@@ -52,8 +52,7 @@ Panel {
 
   // "CPU 19% · Memory 36% · GPU 6%"
   readonly property string statusText: {
-    if (!flow.connected) return strings.t("status.waiting")
-    if (flow.stale) return strings.t("status.stopped")
+    if (flow.linkStatus !== "") return flow.linkStatus
     var parts = []
     if (!isNaN(flow.cpu)) parts.push(strings.t("status.cpu").arg(percent(flow.cpu)))
     if (flow.memory && !isNaN(flow.memory.percent)) parts.push(strings.t("status.memory").arg(percent(flow.memory.percent)))
@@ -62,9 +61,7 @@ Panel {
   }
 
   // Shown at the bottom when the readings can't be trusted.
-  readonly property string problemText: !flow.connected ? strings.t("service.down")
-    : flow.stale ? strings.t("service.stale")
-    : ""
+  readonly property string problemText: flow.linkProblem
 
   // The bar sizes its open-panel mark from this.
   readonly property real openPanelIndicatorWidth: barGraph.width

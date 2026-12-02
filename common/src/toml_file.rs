@@ -7,7 +7,7 @@
 use serde::Serialize;
 use serde::de::{Deserialize, DeserializeOwned, Deserializer};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Puts back the default for each value that doesn't make sense. TOML can
 /// check types but not ranges, so every config and state file says what
@@ -37,6 +37,50 @@ where
             T::default()
         }),
         None => T::default(),
+    }
+}
+
+/// A config file a daemon reads again while it runs: `refresh` reads the
+/// file each time, and parses it only when the text changed, so a broken
+/// config warns once rather than on every tick.
+pub struct Watched<T> {
+    who: String,
+    path: PathBuf,
+    text: Option<String>,
+    value: T,
+}
+
+impl<T> Watched<T>
+where
+    T: DeserializeOwned + Sanitize + Default,
+{
+    /// Reads `path` now. `who` is the plugin's name, for warnings.
+    pub fn new(who: &str, path: &Path) -> Watched<T> {
+        let text = std::fs::read_to_string(path).ok();
+        let value = from_text(who, text.as_deref(), path);
+        Watched {
+            who: who.to_string(),
+            path: path.to_path_buf(),
+            text,
+            value,
+        }
+    }
+
+    pub fn get(&self) -> &T {
+        &self.value
+    }
+
+    /// Reads the file again. When it changed, takes the new config and
+    /// gives back the one it replaces, for callers that act on the
+    /// difference.
+    pub fn refresh(&mut self) -> Option<T> {
+        let text = std::fs::read_to_string(&self.path).ok();
+        if text == self.text {
+            return None;
+        }
+        let value = from_text(&self.who, text.as_deref(), &self.path);
+        self.text = text;
+        Some(std::mem::replace(&mut self.value, value))
     }
 }
 
@@ -163,5 +207,21 @@ mod tests {
         assert!(!path.with_extension("toml.tmp").exists());
         std::fs::write(&path, "level = [").unwrap();
         assert_eq!(load::<Config>("t", &path), Config::default(), "broken");
+    }
+
+    #[test]
+    fn a_watched_file_is_parsed_again_only_when_it_changes() {
+        let dir = TempDir::new("toml");
+        let path = dir.path("x.toml");
+        let mut w = Watched::<Config>::new("t", &path);
+        assert_eq!(w.get(), &Config::default(), "no file yet");
+        assert_eq!(w.refresh(), None);
+        dir.put("x.toml", "level = 0.25");
+        assert_eq!(w.refresh(), Some(Config::default()), "the old one back");
+        assert_eq!(w.get().level, 0.25);
+        assert_eq!(w.refresh(), None, "unchanged");
+        std::fs::remove_file(&path).unwrap();
+        assert!(w.refresh().is_some());
+        assert_eq!(w.get(), &Config::default(), "gone again");
     }
 }

@@ -1,0 +1,6 @@
+{
+  "status.connecting": "Connecting",
+  "status.stopped": "Not responding",
+  "problem.down": "The %1 service isn't running. Start it with: systemctl --user start %1",
+  "problem.stale": "The %1 service has stopped answering. Its log: journalctl --user -u %1"
+}

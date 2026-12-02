@@ -34,15 +34,13 @@ Panel {
   property int cursor: -1
   property bool cursorActive: false
 
-  readonly property string statusText: !fan.connected ? strings.t("status.connecting")
-    : fan.stale ? strings.t("status.stopped")
+  readonly property string statusText: fan.linkStatus !== "" ? fan.linkStatus
     : !fan.power ? strings.t("status.off")
     : fan.mode === "cycle" ? strings.t("status.cycling")
     : strings.t("status.holding").arg(colorName(fan.color))
 
   // Shown in place of the status when the lights can't be driven.
-  readonly property string problemText: !fan.connected ? strings.t("service.down")
-    : fan.stale ? strings.t("service.stale")
+  readonly property string problemText: fan.linkProblem !== "" ? fan.linkProblem
     : fan.problem
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }

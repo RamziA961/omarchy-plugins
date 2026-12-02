@@ -39,8 +39,7 @@ Panel {
 
   // "Cool · CPU 42 °C · GPU 26 °C"
   readonly property string statusText: {
-    if (!flow.connected) return strings.t("status.waiting")
-    if (flow.stale) return strings.t("status.stopped")
+    if (flow.linkStatus !== "") return flow.linkStatus
     var parts = []
     if (flow.feel !== "") parts.push(strings.t("feel." + flow.feel))
     if (!isNaN(flow.cpu)) parts.push(strings.t("status.cpu").arg(celsius(flow.cpu)))
@@ -60,8 +59,7 @@ Panel {
   }
 
   // Shown under the readings when they can't be trusted, or there are none.
-  readonly property string problemText: !flow.connected ? strings.t("service.down")
-    : flow.stale ? strings.t("service.stale")
+  readonly property string problemText: flow.linkProblem !== "" ? flow.linkProblem
     : flow.groups.length === 0 ? strings.t("service.empty")
     : ""
 

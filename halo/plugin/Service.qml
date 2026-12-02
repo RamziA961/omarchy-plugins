@@ -12,6 +12,10 @@ Item {
   readonly property bool connected: link.connected
   readonly property bool fresh: link.fresh
   readonly property bool stale: link.stale
+  // Shown in place of the panel's own status and problem while the
+  // connection can't be trusted.
+  readonly property string linkStatus: link.status
+  readonly property string linkProblem: link.problem
 
   property bool power: false
   property string mode: "cycle"
@@ -61,7 +65,7 @@ Item {
   DaemonLink {
     id: link
     name: "halo"
-    onMessage: function(msg) {
+    receive: function(msg) {
       if (msg.type === "color") {
         if (/^#[0-9a-f]{6}$/i.test(String(msg.current))) root.current = msg.current
       } else if (msg.type === "state" || (msg.type === "reply" && msg.ok === true)) {
