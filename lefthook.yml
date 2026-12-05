@@ -1,0 +1,14 @@
+# Git hooks, installed by `mise install` (it runs `lefthook install`).
+#
+# pre-push runs formatting and clippy, the quick part of CI, so a slip
+# doesn't cost a CI run. The tests and the rest run in CI, or with
+# `mise run check`. Skip it once with `git push --no-verify`, or always
+# with LEFTHOOK=0 in your environment.
+pre-push:
+  parallel: false
+  commands:
+    fmt:
+      run: cargo fmt --all --check
+      fail_text: "run 'mise run fix' (or cargo fmt --all)"
+    clippy:
+      run: cargo clippy --workspace --all-targets --locked --quiet -- -D warnings

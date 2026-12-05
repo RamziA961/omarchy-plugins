@@ -74,6 +74,23 @@ through `common`.
 
 ## Develop
 
+Rust comes from rustup, at the version [rust-toolchain.toml](rust-toolchain.toml)
+pins; cargo installs it the first time it runs. The repo's checks and the
+tools they need are in [mise.toml](mise.toml):
+
+```bash
+mise trust && mise install                  # once: the tools, and a pre-push hook
+mise run check                              # everything CI checks
+mise run fix                                # format, and apply clippy's fixes
+mise tasks                                  # the rest
+```
+
+The pre-push hook ([lefthook.yml](lefthook.yml)) runs formatting and
+clippy before every push. Skip it once with `git push --no-verify`, or
+always with `LEFTHOOK=0`.
+
+Or cargo on its own:
+
 ```bash
 cargo test --workspace                      # every crate
 cargo test -p pulse                         # one plugin (or `cargo test` in its folder)
@@ -106,7 +123,8 @@ gh pr merge --squash --delete-branch        # once CI passes
 [CI](.github/workflows/ci.yml) runs on every pull request, and on `main`
 after each merge:
 
-- formatting, clippy and the tests, with warnings as errors;
+- formatting, clippy and the tests, with warnings as errors, on the Rust
+  that `rust-toolchain.toml` pins;
 - shellcheck on the install scripts, a check that the plugins' JSON files
   parse, and one that every string the panels ask for is in their
   translation catalog, and every catalog string is used;
@@ -118,16 +136,8 @@ checked every Monday, since a new one can name a dependency without
 anything changing here, and Dependabot opens a pull request each week
 with any updates to the Cargo dependencies and the workflows' actions.
 
-To run the same checks before pushing:
-
-```bash
-cargo fmt --all --check
-RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
-cargo test --workspace --locked
-shellcheck -x */bin/* common/install.sh
-python3 .github/scripts/check-strings.py
-cargo deny check                            # after: cargo install cargo-deny
-```
+CI's jobs run `mise.toml`'s `check:rust`, `check:scripts` and `check:deps`
+tasks, so `mise run check` before pushing runs exactly what CI will.
 
 ## License
 

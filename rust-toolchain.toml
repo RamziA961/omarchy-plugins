@@ -1,0 +1,8 @@
+# The Rust that builds this repo, here and in CI, so a new stable release
+# (and the clippy lints it brings) arrives in a pull request of its own
+# rather than failing someone else's. rustup reads this file and installs
+# the version the first time cargo runs. To upgrade, change the version
+# and fix whatever the new clippy finds.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]

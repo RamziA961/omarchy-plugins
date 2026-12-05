@@ -84,9 +84,9 @@ install_panel() {
   done
   rm -rf "$panel_dir"
   mkdir -p "$panel_dir"
-  cp -r "$plugin_root"/plugin/. "$panel_dir/"
+  cp -R "$plugin_root"/plugin/. "$panel_dir/"
   cp "$plugin_root"/../common/qml/*.qml "$panel_dir/"
-  cp -r "$plugin_root"/../common/qml/link-i18n "$panel_dir/"
+  cp -R "$plugin_root"/../common/qml/link-i18n "$panel_dir/"
 }
 
 # Enables the plugin's service and restarts it on the new binary.
