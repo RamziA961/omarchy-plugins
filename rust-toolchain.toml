@@ -4,5 +4,5 @@
 # the version the first time cargo runs. To upgrade, change the version
 # and fix whatever the new clippy finds.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
