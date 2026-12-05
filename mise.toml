@@ -65,6 +65,22 @@ run = "cargo deny check"
 description = "qmllint on the bar panels, against the installed Omarchy shell"
 run = "python3 .github/scripts/lint-qml.py"
 
+[tasks.panels]
+description = "Install the bar panels from this checkout and restart the shell"
+# For a change to the panels alone: no build, no services, no sudo.
+# `mise run panels pulse` does one; with no names, all three.
+usage = '''arg "[plugin]..." help="Which panels; all three when none are named" { choices "airflow" "halo" "pulse" }'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+read -ra plugins <<< "${usage_plugin:-airflow halo pulse}"
+for plugin in "${plugins[@]}"; do
+  "$plugin/bin/install-panel"
+done
+# A running shell keeps the panels it loaded.
+omarchy-restart-shell
+'''
+
 [tasks.fix]
 description = "Format, and apply clippy's suggested fixes"
 run = [

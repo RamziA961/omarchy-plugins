@@ -63,7 +63,9 @@ it with `omarchy bar move airflow.panel --after <widget>` (or `--section`,
 
 Run `bin/install` again after any change. If the panel changed, restart the
 shell with `omarchy-restart-shell` to load it: a running panel keeps its old
-code until then.
+code until then. After a change to the panel alone, `bin/install-panel` is
+enough: it skips the build and the service (`mise run panels airflow` from the
+repo's root also restarts the shell).
 
 To remove it all, run `bin/uninstall`. It hands every fan back to the BIOS,
 then removes the driver, its files, the udev rule and the group too. Your
@@ -280,6 +282,7 @@ flowchart LR
 cargo test          # readings, grouping, profiles, the controller and fan chip (against fake files), config, daemon
 cargo clippy --all-targets
 bin/install         # then omarchy-restart-shell if the panel changed
+bin/install-panel   # the panel alone, then omarchy-restart-shell
 ```
 
 The tests never touch real hardware: the sensor reader and the fan chip are

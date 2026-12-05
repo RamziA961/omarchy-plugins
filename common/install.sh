@@ -118,18 +118,23 @@ installed() {
   say "installed. $("$bin_dir/$name" status 2>&1 | head -1 || true)"
 }
 
-# Takes out what the steps above put in: the services named, the widget,
-# the binary and the panel. The config and
-# saved state stay, in case the plugin comes back.
-remove_user_parts() {
-  local units=("$@")
-  systemctl --user disable --now "${units[@]}" 2>/dev/null || true
+# Takes the widget out of the bar and removes the panel: what
+# install_panel and place_widget put in.
+remove_panel() {
   omarchy plugin disable "$name.panel" 2>/dev/null || true
-  rm -f "$bin_dir/$name"
-  local unit
-  for unit in "${units[@]}"; do rm -f "$unit_dir/$unit"; done
   if [[ -f $panel_dir/manifest.json ]]; then
     rm -rf "$panel_dir"
   fi
+}
+
+# Takes out what the other steps put in: the services named and the
+# binary. bin/uninstall-panel takes out the panel. The config and saved
+# state stay, in case the plugin comes back.
+remove_user_parts() {
+  local units=("$@")
+  systemctl --user disable --now "${units[@]}" 2>/dev/null || true
+  rm -f "$bin_dir/$name"
+  local unit
+  for unit in "${units[@]}"; do rm -f "$unit_dir/$unit"; done
   systemctl --user daemon-reload
 }

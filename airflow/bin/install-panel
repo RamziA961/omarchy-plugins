@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Installs airflow's bar panel and nothing else: plugin/ and common/qml/ into
+# ~/.config/omarchy/plugins/airflow, and the widget beside the tray the first
+# time. bin/install runs it. On its own it's for a change to the panel
+# alone: run it, then omarchy-restart-shell, since a running shell keeps
+# the old panel. `mise run panels` does both for every plugin.
+set -euo pipefail
+name=airflow
+# shellcheck source-path=SCRIPTDIR source=../../common/install.sh
+source "$(dirname "$0")/../../common/install.sh"
+
+refuse_root
+install_panel
+place_widget

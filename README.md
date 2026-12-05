@@ -32,7 +32,8 @@ halo/bin/install       # also needs OpenRGB; see halo's README
 Each script builds and tests its plugin, installs the CLI to
 `~/.local/bin`, starts its user service, and puts the widget in the bar.
 Run it again after any change. `bin/uninstall` takes it all away and keeps
-your config. The plugins' own READMEs cover using, configuring and
+your config. `bin/install-panel` and `bin/uninstall-panel` do only the bar
+panel. The plugins' own READMEs cover using, configuring and
 troubleshooting each.
 
 ## How they're built
@@ -68,7 +69,7 @@ through `common`.
 
 | Folder | What's in it |
 |---|---|
-| `airflow/`, `halo/`, `pulse/` | Each plugin: its Rust crate, `plugin/` (the bar panel), `systemd/`, `bin/install` and `bin/uninstall`, its config template and README |
+| `airflow/`, `halo/`, `pulse/` | Each plugin: its Rust crate, `plugin/` (the bar panel), `systemd/`, `bin/install` and `bin/uninstall`, `bin/install-panel` and `bin/uninstall-panel` for the panel alone, its config template and README |
 | `common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, the socket and test helpers in Rust; the panel's frame, header, reading rows and daemon connection in `qml/`; and the install steps in `install.sh`. See [its README](common/README.md) |
 | `TODO.md` | Open work for every plugin |
 
@@ -106,7 +107,9 @@ Everything builds into the `target/` folder at the root.
 
 After changing a plugin, run its `bin/install` again, then
 `omarchy-restart-shell` if its panel changed: a running panel keeps its old
-code until then.
+code until then. For a change to the panels alone, `mise run panels`
+installs them from this checkout and restarts the shell, with no build and
+no sudo (`mise run panels pulse` for one).
 
 ## Contributing
 

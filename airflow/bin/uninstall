@@ -11,6 +11,7 @@ name=airflow
 source "$(dirname "$0")/../../common/install.sh"
 
 refuse_root
+"$(dirname "$0")/uninstall-panel"
 remove_user_parts airflow.service
 
 driver_pkg=nct6687d-dkms-git

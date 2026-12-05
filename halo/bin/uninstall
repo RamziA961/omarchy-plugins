@@ -8,5 +8,6 @@ name=halo
 source "$(dirname "$0")/../../common/install.sh"
 
 refuse_root
+"$(dirname "$0")/uninstall-panel"
 remove_user_parts halo.service halo-openrgb.service
 say "removed. Your config is still in $config_home/halo, and your settings in $state_home/halo"

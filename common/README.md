@@ -36,8 +36,11 @@ The shell's live reload doesn't always pick up changed QML; restart it
 
 Each plugin's `bin/install` and `bin/uninstall` set `name`, source
 `install.sh`, and call its steps in order: `build`, `install_config`,
-`install_binary`, `install_units`, `install_panel`, `start_service`,
-`place_widget`, and `remove_user_parts` to undo them. Anything only one
+`install_binary`, `install_units`, `start_service`, and
+`remove_user_parts` to undo them. The panel's steps, `install_panel` and
+`place_widget`, and `remove_panel` to undo them, run from the plugin's
+`bin/install-panel` and `bin/uninstall-panel`, which `bin/install` and
+`bin/uninstall` call, so a panel can be installed on its own. Anything only one
 plugin needs, such as airflow's fan chip driver or halo's OpenRGB
 server, stays in that plugin's script. The plugins don't know about each
 other: each widget goes right after the tray the first time.
