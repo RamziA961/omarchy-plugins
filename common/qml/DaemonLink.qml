@@ -74,7 +74,7 @@ Item {
       // A daemon stuck mid-reading still answers new clients with its
       // last state; its age gives that away. A clock set back reads as
       // fresh.
-      var age = Date.now() / 1000 - Number(msg.read_at)
+      let age = Date.now() / 1000 - Number(msg.read_at)
       stale = isFinite(age) && age * 1000 > staleAfterMs
       ready = true
     }

@@ -80,13 +80,15 @@ tools they need are in [mise.toml](mise.toml):
 
 ```bash
 mise trust && mise install                  # once: the tools, and a pre-push hook
-mise run check                              # everything CI checks
+mise run check                              # everything CI checks, and qmllint on the panels
 mise run fix                                # format, and apply clippy's fixes
 mise tasks                                  # the rest
 ```
 
 The pre-push hook ([lefthook.yml](lefthook.yml)) runs formatting and
-clippy before every push. Skip it once with `git push --no-verify`, or
+clippy before every push, and qmllint when a push changes a panel. CI
+can't lint the panels, since they import the Omarchy shell's own modules,
+so `mise run check:qml` and the hook are where that happens. Skip it once with `git push --no-verify`, or
 always with `LEFTHOOK=0`.
 
 Or cargo on its own:

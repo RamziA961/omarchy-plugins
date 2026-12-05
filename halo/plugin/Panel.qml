@@ -1,6 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -27,7 +27,7 @@ Panel {
 
   // Cursor stops: -1 is the power switch, 0 the Cycle tile, 1..n the
   // colors, and tiles.length the fade slider.
-  readonly property var tiles: [{ id: "cycle", hex: "" }].concat(fan.palette.map(function(p) {
+  readonly property var tiles: [{ id: "cycle", hex: "" }].concat(fan.paletteColors.map(function(p) {
     return { id: String(p.name), hex: String(p.hex) }
   }))
   readonly property int sliderStop: tiles.length
@@ -89,7 +89,7 @@ Panel {
     } else if (dy < 0) {
       cursor = cursor < columns ? -1 : cursor - columns
     } else if (dy > 0) {
-      var below = cursor + columns
+      let below = cursor + columns
       cursor = below < n ? below : (Math.floor(cursor / columns) === Math.floor((n - 1) / columns) ? sliderStop : n - 1)
     }
   }
@@ -321,7 +321,7 @@ Panel {
   }
 
   function paletteHex(i) {
-    var p = fan.palette
+    var p = fan.paletteColors
     return p.length > 0 ? p[Math.min(i, p.length - 1)].hex : root.dim
   }
 

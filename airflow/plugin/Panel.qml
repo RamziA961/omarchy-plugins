@@ -1,6 +1,5 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
-import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -100,7 +99,7 @@ Panel {
   // The control entry for a fan in the Fans group, or null.
   function controlOf(label) {
     var fans = flow.controlFans
-    for (var i = 0; i < fans.length; i++) if (fans[i].label === label) return fans[i]
+    for (let i = 0; i < fans.length; i++) if (fans[i].label === label) return fans[i]
     return null
   }
 
@@ -290,6 +289,7 @@ Panel {
   // One part: a separator, its name, then a row per temperature.
   // Old readings stay readable but faded, so it's clear they aren't live.
   component ReadingGroup: Column {
+    id: readingGroup
     property var group: ({})
     spacing: Style.space(6)
     opacity: flow.fresh ? 1 : 0.45
@@ -297,20 +297,20 @@ Panel {
     PanelSeparator { foreground: root.foreground }
 
     PanelSectionHeader {
-      text: strings.t("part." + group.part, group.part).toUpperCase()
+      text: strings.t("part." + readingGroup.group.part, readingGroup.group.part).toUpperCase()
       foreground: root.foreground
       fontFamily: root.fontFamily
     }
 
     Repeater {
-      model: group.temps
+      model: readingGroup.group.temps
       Reading {
         required property var modelData
-        width: parent.width
+        width: readingGroup.width
         label: modelData.label
         value: root.celsius(modelData.celsius)
         // Only the CPU has thresholds; its sensors warm the same way.
-        valueColor: group.part === "cpu" ? root.heat(modelData.celsius, root.dim) : root.dim
+        valueColor: readingGroup.group.part === "cpu" ? root.heat(modelData.celsius, root.dim) : root.dim
       }
     }
 

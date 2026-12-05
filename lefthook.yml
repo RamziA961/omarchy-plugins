@@ -1,7 +1,7 @@
 # Git hooks, installed by `mise install` (it runs `lefthook install`).
 #
 # pre-push runs formatting and clippy, the quick part of CI, so a slip
-# doesn't cost a CI run. The tests and the rest run in CI, or with
+# doesn't cost a CI run, and qmllint on the panels when they change. The tests and the rest run in CI, or with
 # `mise run check`. Skip it once with `git push --no-verify`, or always
 # with LEFTHOOK=0 in your environment.
 pre-push:
@@ -12,3 +12,8 @@ pre-push:
       fail_text: "run 'mise run fix' (or cargo fmt --all)"
     clippy:
       run: cargo clippy --workspace --all-targets --locked --quiet -- -D warnings
+    # CI can't lint the panels (they need the Omarchy shell), so the
+    # hook does, when the push changes one.
+    qml:
+      glob: "*.qml"
+      run: mise run check:qml

@@ -27,8 +27,8 @@ postinstall = '[ -n "${CI:-}" ] || lefthook install'
 # CI runs check:rust, check:scripts and check:deps as its three jobs, so
 # what passes here passes there. Change a check here, not in the workflow.
 [tasks.check]
-description = "Everything CI checks"
-depends = ["check:rust", "check:scripts", "check:deps"]
+description = "Everything CI checks, and the panels' QML"
+depends = ["check:rust", "check:scripts", "check:deps", "check:qml"]
 
 [tasks."check:rust"]
 description = "Formatting, clippy and the tests, with warnings as errors"
@@ -58,6 +58,12 @@ python3 .github/scripts/check-strings.py
 [tasks."check:deps"]
 description = "Advisories, licenses, banned crates and sources, as deny.toml sets"
 run = "cargo deny check"
+
+# Not in CI, which has no Omarchy shell to lint the panels against: the
+# pre-push hook runs it instead, when a push changes a .qml file.
+[tasks."check:qml"]
+description = "qmllint on the bar panels, against the installed Omarchy shell"
+run = "python3 .github/scripts/lint-qml.py"
 
 [tasks.fix]
 description = "Format, and apply clippy's suggested fixes"

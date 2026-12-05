@@ -1,6 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -225,6 +225,7 @@ Panel {
       Repeater {
         model: flow.cores
         Item {
+          id: core
           required property var modelData
           width: coreRow.bar
           height: coreRow.height
@@ -241,8 +242,8 @@ Panel {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             radius: 2
-            height: Math.max(1, parent.height * modelData / 100)
-            color: root.heat(modelData, root.dim)
+            height: Math.max(1, parent.height * core.modelData / 100)
+            color: root.heat(core.modelData, root.dim)
             Behavior on height {
               NumberAnimation { duration: Style.duration(300); easing.type: Easing.OutCubic }
             }
@@ -265,6 +266,7 @@ Panel {
   }
 
   component MemorySection: Column {
+    id: memorySection
     readonly property var m: flow.memory || ({ percent: NaN, history: [], used: NaN, cache: NaN, available: NaN, total: NaN, swapTotal: 0, swapUsed: 0 })
     spacing: Style.space(6)
     opacity: flow.fresh ? 1 : 0.45
@@ -274,41 +276,42 @@ Panel {
     SectionHead {
       width: parent.width
       title: strings.t("part.memory")
-      value: isNaN(m.percent) ? "" : root.percent(m.percent)
-      valueColor: root.heat(m.percent, root.dim)
+      value: isNaN(memorySection.m.percent) ? "" : root.percent(memorySection.m.percent)
+      valueColor: root.heat(memorySection.m.percent, root.dim)
     }
 
     Graph {
       width: parent.width
       height: Style.space(40)
-      values: m.history
-      color: root.heat(m.percent, root.foreground)
+      values: memorySection.m.history
+      color: root.heat(memorySection.m.percent, root.foreground)
     }
 
     Reading {
       width: parent.width
       label: strings.t("row.used")
-      value: isNaN(m.used) ? "" : strings.t("value.of").arg(root.size(m.used)).arg(root.size(m.total))
+      value: isNaN(memorySection.m.used) ? "" : strings.t("value.of").arg(root.size(memorySection.m.used)).arg(root.size(memorySection.m.total))
     }
     Reading {
       width: parent.width
       label: strings.t("row.cache")
-      value: isNaN(m.cache) ? "" : root.size(m.cache)
+      value: isNaN(memorySection.m.cache) ? "" : root.size(memorySection.m.cache)
     }
     Reading {
       width: parent.width
       label: strings.t("row.available")
-      value: isNaN(m.available) ? "" : root.size(m.available)
+      value: isNaN(memorySection.m.available) ? "" : root.size(memorySection.m.available)
     }
     Reading {
       width: parent.width
-      visible: m.swapTotal > 0
+      visible: memorySection.m.swapTotal > 0
       label: strings.t("row.swap")
-      value: strings.t("value.of").arg(root.size(m.swapUsed)).arg(root.size(m.swapTotal))
+      value: strings.t("value.of").arg(root.size(memorySection.m.swapUsed)).arg(root.size(memorySection.m.swapTotal))
     }
   }
 
   component GpuSection: Column {
+    id: gpuSection
     property var gpu: ({})
     spacing: Style.space(6)
     opacity: flow.fresh ? 1 : 0.45
@@ -318,15 +321,15 @@ Panel {
     SectionHead {
       width: parent.width
       title: strings.t("part.gpu")
-      value: isNaN(gpu.busy) ? "" : root.percent(gpu.busy)
-      valueColor: root.heat(gpu.busy, root.dim)
+      value: isNaN(gpuSection.gpu.busy) ? "" : root.percent(gpuSection.gpu.busy)
+      valueColor: root.heat(gpuSection.gpu.busy, root.dim)
     }
 
     // The card's name comes from the system's PCI list, as plain text.
     Text {
       width: parent.width
       textFormat: Text.PlainText
-      text: gpu.name
+      text: gpuSection.gpu.name
       color: root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.bodySmall
@@ -336,32 +339,33 @@ Panel {
     Graph {
       width: parent.width
       height: Style.space(40)
-      values: gpu.history
-      color: root.heat(gpu.busy, root.foreground)
+      values: gpuSection.gpu.history
+      color: root.heat(gpuSection.gpu.busy, root.foreground)
     }
 
     Reading {
       width: parent.width
-      visible: !isNaN(gpu.vramUsed) && !isNaN(gpu.vramTotal)
+      visible: !isNaN(gpuSection.gpu.vramUsed) && !isNaN(gpuSection.gpu.vramTotal)
       label: strings.t("row.vram")
-      value: strings.t("value.of").arg(root.size(gpu.vramUsed)).arg(root.size(gpu.vramTotal))
+      value: strings.t("value.of").arg(root.size(gpuSection.gpu.vramUsed)).arg(root.size(gpuSection.gpu.vramTotal))
     }
     Reading {
       width: parent.width
-      visible: !isNaN(gpu.power)
+      visible: !isNaN(gpuSection.gpu.power)
       label: strings.t("row.power")
-      value: strings.t("value.watts").arg(Commons.I18n.formatNumber(Math.round(gpu.power)))
+      value: strings.t("value.watts").arg(Commons.I18n.formatNumber(Math.round(gpuSection.gpu.power)))
     }
     Reading {
       width: parent.width
-      visible: !isNaN(gpu.clock)
+      visible: !isNaN(gpuSection.gpu.clock)
       label: strings.t("row.clock")
-      value: strings.t("value.mhz").arg(Commons.I18n.formatNumber(Math.round(gpu.clock)))
+      value: strings.t("value.mhz").arg(Commons.I18n.formatNumber(Math.round(gpuSection.gpu.clock)))
     }
   }
 
   // "brave (18)      1.4%" or "brave (18)    3.8 GiB".
   component ProgramList: Column {
+    id: programList
     property string title: ""
     property var programs: []
     property bool byCpu: true
@@ -371,25 +375,25 @@ Panel {
     PanelSeparator { foreground: root.foreground }
 
     PanelSectionHeader {
-      text: title.toUpperCase()
+      text: programList.title.toUpperCase()
       foreground: root.foreground
       fontFamily: root.fontFamily
     }
 
     Repeater {
-      model: programs
+      model: programList.programs
       Reading {
         required property var modelData
-        width: parent.width
+        width: programList.width
         label: modelData.count > 1 ? strings.t("value.count").arg(modelData.name).arg(modelData.count) : modelData.name
-        value: byCpu
+        value: programList.byCpu
           ? strings.t("value.percent").arg(Commons.I18n.formatNumber(modelData.cpu, 1))
           : root.size(modelData.memory)
       }
     }
 
     Text {
-      visible: programs.length === 0
+      visible: programList.programs.length === 0
       textFormat: Text.PlainText
       text: strings.t("programs.idle")
       color: root.dim
