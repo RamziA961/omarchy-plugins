@@ -1,0 +1,40 @@
+// Renovate opens pull requests to update everything this repo pins: the
+// Cargo dependencies, the Actions the workflows use, the tools in
+// mise.toml and the Rust in rust-toolchain.toml. They go through CI like
+// any other pull request, and nothing merges itself. Updates come weekly
+// and grouped, one pull request per kind, so they don't pile up; the
+// Dependency Dashboard issue lists what's waiting.
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "schedule:weekly"],
+
+  // Plain "Update ..." commit messages, as the rest of the history has.
+  "semanticCommits": "disabled",
+
+  "packageRules": [
+    {
+      "matchManagers": ["cargo"],
+      "groupName": "Cargo dependencies",
+      // Raise the version in Cargo.toml too, not only Cargo.lock, so the
+      // workspace's versions say what's actually built.
+      "rangeStrategy": "bump"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      // shellcheck, cargo-deny and lefthook.
+      "matchManagers": ["mise"],
+      "groupName": "development tools"
+    }
+    // The Rust in rust-toolchain.toml comes on its own: a new Rust can
+    // bring clippy lints to fix, which shouldn't hold up the tools.
+  ],
+
+  // Once a week, also update the dependencies of the dependencies in
+  // Cargo.lock, which the pull requests above leave alone.
+  "lockFileMaintenance": {
+    "enabled": true
+  }
+}

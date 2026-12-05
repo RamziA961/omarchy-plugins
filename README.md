@@ -133,8 +133,9 @@ after each merge:
 
 A pull request can merge only when it passes. The advisories are also
 checked every Monday, since a new one can name a dependency without
-anything changing here, and Dependabot opens a pull request each week
-with any updates to the Cargo dependencies and the workflows' actions.
+anything changing here, and Renovate ([its config](.github/renovate.jsonc))
+opens a pull request each week with any updates to the Cargo dependencies,
+the workflows' actions, the tools in `mise.toml` and the pinned Rust.
 
 CI's jobs run `mise.toml`'s `check:rust`, `check:scripts` and `check:deps`
 tasks, so `mise run check` before pushing runs exactly what CI will.

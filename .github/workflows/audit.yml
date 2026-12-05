@@ -12,12 +12,18 @@ on:
 permissions:
   contents: read
 
+env:
+  # Lets mise read the repo's mise.toml, which pins cargo-deny.
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+
 jobs:
   advisories:
     name: Advisories
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      # The cargo-deny that mise.toml pins, as CI uses.
+      - uses: jdx/mise-action@v5
         with:
-          command: check advisories
+          install_args: cargo-deny
+      - run: cargo deny check advisories
