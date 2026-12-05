@@ -21,7 +21,7 @@ Item {
   property string mode: "cycle"
   property string color: ""
   property real interval: 6
-  property var palette: []
+  property var paletteColors: []
   property color border: "#7aa2f7"
   property color current: "#000000"
   property bool hardwareConnected: false
@@ -39,7 +39,7 @@ Item {
     var pal = Array.isArray(state.palette) ? state.palette.filter(function(p) {
       return p && typeof p.name === "string" && /^#[0-9a-f]{6}$/i.test(String(p.hex))
     }).slice(0, 16) : []
-    if (!_same(palette, pal)) palette = pal
+    if (!_same(paletteColors, pal)) paletteColors = pal
     if (/^#[0-9a-f]{6}$/i.test(String(state.border))) border = state.border
     if (/^#[0-9a-f]{6}$/i.test(String(state.current))) current = state.current
     hardwareConnected = state.connected === true

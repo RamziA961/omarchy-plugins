@@ -49,7 +49,7 @@ Canvas {
 
     ctx.beginPath()
     ctx.moveTo(x0, y(v[0]))
-    for (var i = 1; i < v.length; i++) ctx.lineTo(x0 + i * step, y(v[i]))
+    for (let i = 1; i < v.length; i++) ctx.lineTo(x0 + i * step, y(v[i]))
     ctx.lineTo(w, h)
     ctx.lineTo(x0, h)
     ctx.closePath()
@@ -58,7 +58,7 @@ Canvas {
 
     ctx.beginPath()
     ctx.moveTo(x0, y(v[0]))
-    for (var j = 1; j < v.length; j++) ctx.lineTo(x0 + j * step, y(v[j]))
+    for (let j = 1; j < v.length; j++) ctx.lineTo(x0 + j * step, y(v[j]))
     ctx.strokeStyle = css(color, 1)
     ctx.lineWidth = lineWidth
     ctx.lineJoin = "round"

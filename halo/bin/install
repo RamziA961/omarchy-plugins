@@ -14,8 +14,7 @@ build
 install_config
 install_binary
 install_units
-install_panel
+"$(dirname "$0")/install-panel"
 systemctl --user enable --now halo-openrgb.service
 start_service
-place_widget
 installed

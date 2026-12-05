@@ -21,52 +21,50 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Warnings fail the build here, as they'd only pile up otherwise.
-  RUSTFLAGS: -D warnings
+  # Lets mise read the repo's mise.toml, which holds the checks.
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+  # Each job installs only the tools it names below. Without this, mise
+  # run would install every tool in mise.toml, Rust included, first.
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
+# Each job runs one of mise.toml's check tasks, the same ones
+# `mise run check` runs before a push, so the checks live in one place.
 jobs:
   rust:
     name: Rust
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      # The version rust-toolchain.toml pins, with rustfmt and clippy.
+      - name: Rust toolchain
+        run: rustup toolchain install --profile minimal
       # Keeps the compiled dependencies between runs, keyed on Cargo.lock.
       - uses: Swatinem/rust-cache@v2
-      - name: Formatting
-        run: cargo fmt --all --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked
-      - name: Tests
-        run: cargo test --workspace --locked
+      - uses: jdx/mise-action@v5
+        with:
+          install: false
+      - run: mise run check:rust
 
   scripts:
     name: Scripts and plugin files
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # shellcheck comes with the runner. -x follows each script into
-      # common/install.sh, which they source.
-      - name: shellcheck
-        run: shellcheck -x airflow/bin/* halo/bin/* pulse/bin/* common/install.sh
-      - name: JSON files parse
-        run: |
-          for f in */plugin/manifest.json */plugin/i18n/*.json common/qml/link-i18n/*.json; do
-            jq empty "$f" || { echo "::error file=$f::not valid JSON"; exit 1; }
-          done
-      # Every string the panels ask for is in their catalog, and every
-      # catalog string is used.
-      - name: Translation strings
-        run: python3 .github/scripts/check-strings.py
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: shellcheck
+      - run: mise run check:scripts
 
   dependencies:
     name: Dependencies
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Advisories, licenses, banned crates and sources, as deny.toml sets.
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      # The Rust rust-toolchain.toml pins: cargo deny reads the workspace
+      # through cargo.
+      - name: Rust toolchain
+        run: rustup toolchain install --profile minimal
+      - uses: jdx/mise-action@v5
         with:
-          command: check
+          install_args: cargo-deny
+      - run: mise run check:deps

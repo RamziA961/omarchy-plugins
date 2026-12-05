@@ -213,9 +213,10 @@ cargo clippy --all-targets
 bin/install         # then try it in the bar
 ```
 
-After changing the panel, run `bin/install` and then `omarchy-restart-shell`:
-the shell notices the installed files change, but a running panel keeps its
-old code until the shell restarts.
+After changing the panel, run `bin/install-panel` (or `bin/install`, which
+also rebuilds) and then `omarchy-restart-shell`: the shell notices the
+installed files change, but a running panel keeps its old code until the
+shell restarts. `mise run panels halo` from the repo's root does both.
 
 Translations go in `plugin/i18n/<code>.json`, one per Omarchy language code,
 with the same keys as `en.json`. A missing string falls back to English.

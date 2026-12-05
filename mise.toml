@@ -1,0 +1,89 @@
+# The repo's checks and tools, the same for everyone and for CI.
+#
+#   mise trust          # once, so mise reads this file
+#   mise install        # shellcheck, cargo-deny and lefthook, and the
+#                       # pre-push hook (see lefthook.yml)
+#   mise run check      # everything CI checks, before you push
+#   mise tasks          # the rest
+#
+# Rust itself comes from rustup, at the version rust-toolchain.toml pins.
+
+# If mise also manages your Rust (rust in ~/.config/mise/config.toml), it
+# sets RUSTUP_TOOLCHAIN, which outranks rust-toolchain.toml. This has mise
+# take its version from that file here instead.
+[settings]
+idiomatic_version_file_enable_tools = ["rust"]
+
+[tools]
+shellcheck = "0.12.0"
+cargo-deny = "0.22.3"
+lefthook = "2.2.4"
+
+# lefthook writes the hook lefthook.yml describes into .git/hooks, without
+# touching git's config. Skipped in CI, which has no use for it.
+[hooks]
+postinstall = '[ -n "${CI:-}" ] || lefthook install'
+
+# CI runs check:rust, check:scripts and check:deps as its three jobs, so
+# what passes here passes there. Change a check here, not in the workflow.
+[tasks.check]
+description = "Everything CI checks, and the panels' QML"
+depends = ["check:rust", "check:scripts", "check:deps", "check:qml"]
+
+[tasks."check:rust"]
+description = "Formatting, clippy and the tests, with warnings as errors"
+# -D warnings goes to clippy, not RUSTFLAGS: changing RUSTFLAGS rebuilds
+# every dependency, and clippy already reports the compiler's warnings.
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "cargo test --workspace --locked",
+]
+
+[tasks."check:scripts"]
+description = "shellcheck, the plugins' JSON files, the translation strings"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+# -x follows each script into common/install.sh, which they source.
+shellcheck -x airflow/bin/* halo/bin/* pulse/bin/* common/install.sh
+for f in */plugin/manifest.json */plugin/i18n/*.json common/qml/link-i18n/*.json; do
+  jq empty "$f" || { echo "$f: not valid JSON" >&2; exit 1; }
+done
+# Every string the panels ask for is in their catalog, and every catalog
+# string is used.
+python3 .github/scripts/check-strings.py
+'''
+
+[tasks."check:deps"]
+description = "Advisories, licenses, banned crates and sources, as deny.toml sets"
+run = "cargo deny check"
+
+# Not in CI, which has no Omarchy shell to lint the panels against: the
+# pre-push hook runs it instead, when a push changes a .qml file.
+[tasks."check:qml"]
+description = "qmllint on the bar panels, against the installed Omarchy shell"
+run = "python3 .github/scripts/lint-qml.py"
+
+[tasks.panels]
+description = "Install the bar panels from this checkout and restart the shell"
+# For a change to the panels alone: no build, no services, no sudo.
+# `mise run panels pulse` does one; with no names, all three.
+usage = '''arg "[plugin]..." help="Which panels; all three when none are named" { choices "airflow" "halo" "pulse" }'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+read -ra plugins <<< "${usage_plugin:-airflow halo pulse}"
+for plugin in "${plugins[@]}"; do
+  "$plugin/bin/install-panel"
+done
+# A running shell keeps the panels it loaded.
+omarchy-restart-shell
+'''
+
+[tasks.fix]
+description = "Format, and apply clippy's suggested fixes"
+run = [
+  "cargo fmt --all",
+  "cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged",
+]

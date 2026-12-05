@@ -32,7 +32,8 @@ halo/bin/install       # also needs OpenRGB; see halo's README
 Each script builds and tests its plugin, installs the CLI to
 `~/.local/bin`, starts its user service, and puts the widget in the bar.
 Run it again after any change. `bin/uninstall` takes it all away and keeps
-your config. The plugins' own READMEs cover using, configuring and
+your config. `bin/install-panel` and `bin/uninstall-panel` do only the bar
+panel. The plugins' own READMEs cover using, configuring and
 troubleshooting each.
 
 ## How they're built
@@ -68,11 +69,30 @@ through `common`.
 
 | Folder | What's in it |
 |---|---|
-| `airflow/`, `halo/`, `pulse/` | Each plugin: its Rust crate, `plugin/` (the bar panel), `systemd/`, `bin/install` and `bin/uninstall`, its config template and README |
+| `airflow/`, `halo/`, `pulse/` | Each plugin: its Rust crate, `plugin/` (the bar panel), `systemd/`, `bin/install` and `bin/uninstall`, `bin/install-panel` and `bin/uninstall-panel` for the panel alone, its config template and README |
 | `common/` | What the plugins share: paths, sysfs, the theme's colors, the TOML config and state files, the socket and test helpers in Rust; the panel's frame, header, reading rows and daemon connection in `qml/`; and the install steps in `install.sh`. See [its README](common/README.md) |
 | `TODO.md` | Open work for every plugin |
 
 ## Develop
+
+Rust comes from rustup, at the version [rust-toolchain.toml](rust-toolchain.toml)
+pins; cargo installs it the first time it runs. The repo's checks and the
+tools they need are in [mise.toml](mise.toml):
+
+```bash
+mise trust && mise install                  # once: the tools, and a pre-push hook
+mise run check                              # everything CI checks, and qmllint on the panels
+mise run fix                                # format, and apply clippy's fixes
+mise tasks                                  # the rest
+```
+
+The pre-push hook ([lefthook.yml](lefthook.yml)) runs formatting and
+clippy before every push, and qmllint when a push changes a panel. CI
+can't lint the panels, since they import the Omarchy shell's own modules,
+so `mise run check:qml` and the hook are where that happens. Skip the
+hook once with `git push --no-verify`, or always with `LEFTHOOK=0`.
+
+Or cargo on its own:
 
 ```bash
 cargo test --workspace                      # every crate
@@ -87,7 +107,9 @@ Everything builds into the `target/` folder at the root.
 
 After changing a plugin, run its `bin/install` again, then
 `omarchy-restart-shell` if its panel changed: a running panel keeps its old
-code until then.
+code until then. For a change to the panels alone, `mise run panels`
+installs them from this checkout and restarts the shell, with no build and
+no sudo (`mise run panels pulse` for one).
 
 ## Contributing
 
@@ -106,7 +128,8 @@ gh pr merge --squash --delete-branch        # once CI passes
 [CI](.github/workflows/ci.yml) runs on every pull request, and on `main`
 after each merge:
 
-- formatting, clippy and the tests, with warnings as errors;
+- formatting, clippy and the tests, with warnings as errors, on the Rust
+  that `rust-toolchain.toml` pins;
 - shellcheck on the install scripts, a check that the plugins' JSON files
   parse, and one that every string the panels ask for is in their
   translation catalog, and every catalog string is used;
@@ -115,19 +138,13 @@ after each merge:
 
 A pull request can merge only when it passes. The advisories are also
 checked every Monday, since a new one can name a dependency without
-anything changing here, and Dependabot opens a pull request each week
-with any updates to the Cargo dependencies and the workflows' actions.
+anything changing here, and Renovate ([its config](.github/renovate.jsonc))
+opens a pull request each week with any updates to the Cargo dependencies,
+the workflows' actions, the tools in `mise.toml` and the pinned Rust.
 
-To run the same checks before pushing:
-
-```bash
-cargo fmt --all --check
-RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
-cargo test --workspace --locked
-shellcheck -x */bin/* common/install.sh
-python3 .github/scripts/check-strings.py
-cargo deny check                            # after: cargo install cargo-deny
-```
+CI's jobs run `mise.toml`'s `check:rust`, `check:scripts` and `check:deps`
+tasks, so `mise run check` before pushing runs what CI will, and lints
+the panels as well.
 
 ## License
 

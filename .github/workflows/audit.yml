@@ -12,12 +12,24 @@ on:
 permissions:
   contents: read
 
+env:
+  # Lets mise read the repo's mise.toml, which pins cargo-deny.
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+  # Install only cargo-deny, not every tool in mise.toml.
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
 jobs:
   advisories:
     name: Advisories
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      # The Rust rust-toolchain.toml pins: cargo deny reads the workspace
+      # through cargo.
+      - name: Rust toolchain
+        run: rustup toolchain install --profile minimal
+      # The cargo-deny that mise.toml pins, as CI uses.
+      - uses: jdx/mise-action@v5
         with:
-          command: check advisories
+          install_args: cargo-deny
+      - run: cargo deny check advisories

@@ -47,7 +47,9 @@ later installs leave it where you put it.
 
 Run `bin/install` again after any change. If the panel changed, restart the
 shell with `omarchy-restart-shell` to load it: a running panel keeps its old
-code until then.
+code until then. After a change to the panel alone, `bin/install-panel` is
+enough: it skips the build and the service (`mise run panels pulse` from the
+repo's root also restarts the shell).
 
 To remove it all, run `bin/uninstall`. Your config is kept. To only take
 the widget off the bar, run `omarchy plugin disable pulse.panel`.
@@ -167,6 +169,7 @@ flowchart LR
 cargo test          # parsing, percentages, the top lists, config, daemon (against fake /proc and /sys)
 cargo clippy --all-targets
 bin/install         # then omarchy-restart-shell if the panel changed
+bin/install-panel   # the panel alone, then omarchy-restart-shell
 ```
 
 The tests never read the real machine: every reader is tested against
