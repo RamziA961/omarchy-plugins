@@ -17,7 +17,7 @@ idiomatic_version_file_enable_tools = ["rust"]
 [tools]
 shellcheck = "0.12.0"
 cargo-deny = "0.22.3"
-lefthook = "2.2.4"
+lefthook = "2.3.1"
 
 # lefthook writes the hook lefthook.yml describes into .git/hooks, without
 # touching git's config. Skipped in CI, which has no use for it.
