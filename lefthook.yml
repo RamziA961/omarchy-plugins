@@ -1,9 +1,10 @@
 # Git hooks, installed by `mise install` (it runs `lefthook install`).
 #
 # pre-push runs formatting and clippy, the quick part of CI, so a slip
-# doesn't cost a CI run, and qmllint on the panels when they change. The tests and the rest run in CI, or with
-# `mise run check`. Skip it once with `git push --no-verify`, or always
-# with LEFTHOOK=0 in your environment.
+# doesn't cost a CI run, and qmllint on the panels when they change. The
+# tests and the rest run in CI, or with `mise run check`. Skip it once
+# with `git push --no-verify`, or always with LEFTHOOK=0 in your
+# environment.
 pre-push:
   parallel: false
   commands:

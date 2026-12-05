@@ -87,4 +87,3 @@ run = [
   "cargo fmt --all",
   "cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged",
 ]
-

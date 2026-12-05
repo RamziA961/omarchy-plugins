@@ -49,12 +49,15 @@ def lint(into, origin):
     report = into / "lint.json"
     # qmllint's text output can come out empty even when it fails, so
     # read its JSON report instead.
-    subprocess.run(
+    run = subprocess.run(
         [QMLLINT, "-I", into / "imports", "--json", report,
          "--missing-property", "disable", "--unused-imports", "warning",
          *sorted(origin)],
         capture_output=True,
+        text=True,
     )
+    if not report.exists():
+        return [f"qmllint wrote no report (exit {run.returncode}): {run.stderr.strip()}"]
     problems = []
     for file in json.loads(report.read_text())["files"]:
         path = origin[Path(file["filename"])].relative_to(ROOT)

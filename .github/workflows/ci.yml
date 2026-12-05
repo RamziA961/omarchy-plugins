@@ -23,6 +23,9 @@ env:
   CARGO_TERM_COLOR: always
   # Lets mise read the repo's mise.toml, which holds the checks.
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+  # Each job installs only the tools it names below. Without this, mise
+  # run would install every tool in mise.toml, Rust included, first.
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 # Each job runs one of mise.toml's check tasks, the same ones
 # `mise run check` runs before a push, so the checks live in one place.
@@ -34,7 +37,7 @@ jobs:
       - uses: actions/checkout@v7
       # The version rust-toolchain.toml pins, with rustfmt and clippy.
       - name: Rust toolchain
-        run: rustup toolchain install
+        run: rustup toolchain install --profile minimal
       # Keeps the compiled dependencies between runs, keyed on Cargo.lock.
       - uses: Swatinem/rust-cache@v2
       - uses: jdx/mise-action@v5
@@ -57,6 +60,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The Rust rust-toolchain.toml pins: cargo deny reads the workspace
+      # through cargo.
+      - name: Rust toolchain
+        run: rustup toolchain install --profile minimal
       - uses: jdx/mise-action@v5
         with:
           install_args: cargo-deny

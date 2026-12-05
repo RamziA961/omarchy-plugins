@@ -40,10 +40,10 @@ Each plugin's `bin/install` and `bin/uninstall` set `name`, source
 `remove_user_parts` to undo them. The panel's steps, `install_panel` and
 `place_widget`, and `remove_panel` to undo them, run from the plugin's
 `bin/install-panel` and `bin/uninstall-panel`, which `bin/install` and
-`bin/uninstall` call, so a panel can be installed on its own. Anything only one
-plugin needs, such as airflow's fan chip driver or halo's OpenRGB
-server, stays in that plugin's script. The plugins don't know about each
-other: each widget goes right after the tray the first time.
+`bin/uninstall` call, so a panel can be installed on its own. Anything
+only one plugin needs, such as airflow's fan chip driver or halo's
+OpenRGB server, stays in that plugin's script. The plugins don't know
+about each other: each widget goes right after the tray the first time.
 
 ## Test
 

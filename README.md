@@ -89,8 +89,8 @@ mise tasks                                  # the rest
 The pre-push hook ([lefthook.yml](lefthook.yml)) runs formatting and
 clippy before every push, and qmllint when a push changes a panel. CI
 can't lint the panels, since they import the Omarchy shell's own modules,
-so `mise run check:qml` and the hook are where that happens. Skip it once with `git push --no-verify`, or
-always with `LEFTHOOK=0`.
+so `mise run check:qml` and the hook are where that happens. Skip the
+hook once with `git push --no-verify`, or always with `LEFTHOOK=0`.
 
 Or cargo on its own:
 
@@ -143,7 +143,8 @@ opens a pull request each week with any updates to the Cargo dependencies,
 the workflows' actions, the tools in `mise.toml` and the pinned Rust.
 
 CI's jobs run `mise.toml`'s `check:rust`, `check:scripts` and `check:deps`
-tasks, so `mise run check` before pushing runs exactly what CI will.
+tasks, so `mise run check` before pushing runs what CI will, and lints
+the panels as well.
 
 ## License
 
